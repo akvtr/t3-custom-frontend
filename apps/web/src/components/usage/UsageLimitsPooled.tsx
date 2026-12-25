@@ -29,7 +29,8 @@ import {
 } from "react";
 
 import { ensureLocalApi } from "../../localApi";
-import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
+import { usePrimarySettings } from "../../hooks/useSettings";
+import { USAGE_LIMITS_SHOW_USED } from "../../lib/usageLimitsDisplay";
 import { cn } from "../../lib/utils";
 import {
   deriveProviderInstanceEntries,
@@ -173,7 +174,7 @@ function SegmentPopover({
   readonly redeem: ReturnType<typeof useResetCredit> | null;
   readonly onRedeem: (choice: ResetCreditChoice) => void;
 }) {
-  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const showUsed = USAGE_LIMITS_SHOW_USED;
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const gt = useGT();
   const m = useMessages();
@@ -407,7 +408,7 @@ function SegmentTriggers({
   readonly index: number;
   readonly showAccountName: boolean;
 }) {
-  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const showUsed = USAGE_LIMITS_SHOW_USED;
   const popover = use(SegmentPopoverContext) ?? undefined;
   const payload: SegmentPayload = { account, window, reset, redeem };
   const remaining = remainingPercent(window);
@@ -580,7 +581,7 @@ function LegendRow({
   readonly now: number;
   readonly index: number;
 }) {
-  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const showUsed = USAGE_LIMITS_SHOW_USED;
   const popover = use(SegmentPopoverContext) ?? undefined;
   const { account, window } = payload;
   const remaining = remainingPercent(window);
@@ -699,7 +700,7 @@ function PoolWindowCard({
   readonly label?: string | null | undefined;
   readonly description?: string | undefined;
 }) {
-  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const showUsed = USAGE_LIMITS_SHOW_USED;
   const m = useMessages();
   const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
   return (
@@ -855,7 +856,7 @@ export function UsageLimitsPooled({
   readonly presentations: LimitPresentations;
   readonly now: number;
 }) {
-  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const showUsed = USAGE_LIMITS_SHOW_USED;
   const gt = useGT();
   const m = useMessages();
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
