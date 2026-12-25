@@ -23,7 +23,8 @@ import { GaugeIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { Fragment, useLayoutEffect, useState } from "react";
 
-import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
+import { usePrimarySettings } from "../../hooks/useSettings";
+import { USAGE_LIMITS_SHOW_USED } from "../../lib/usageLimitsDisplay";
 import { observeResize } from "../../lib/observeResize";
 import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
@@ -133,7 +134,7 @@ function WindowBar({
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const gt = useGT();
   const m = useMessages();
-  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const showUsed = USAGE_LIMITS_SHOW_USED;
   const remaining = remainingPercent(window);
   const displayed = usageLimitDisplayPercent(remaining, showUsed);
   const timeLeft = paceRemainingPercent(window, now);
@@ -234,7 +235,7 @@ export function LimitWindows({
   readonly now: number;
   readonly compact?: boolean;
 }) {
-  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const showUsed = USAGE_LIMITS_SHOW_USED;
   const color = normalizeProviderAccentColor(accentColor) ?? barColor(driver);
   const gt = useGT();
   const m = useMessages();

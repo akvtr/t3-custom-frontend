@@ -76,15 +76,15 @@ it.each([
     </RegistryContext.Provider>,
   );
 
-  const popoverBadge = async (segment: RegExp, left: string) => {
+  const popoverBadge = async (segment: RegExp, used: string) => {
     await screen.getByRole("button", { name: segment }).first().hover();
     // The outgoing segment's panel stays mounted while the shared popover moves.
     const panel = () => page.getByRole("dialog").query()?.querySelector("[data-current]");
-    await expect.poll(() => panel()?.textContent).toContain(left);
+    await expect.poll(() => panel()?.textContent).toContain(used);
     return panel()?.querySelector("[aria-hidden]:not(svg)")?.textContent;
   };
   expect({
-    default: await popoverBadge(/12% left/, "12%"),
-    second: await popoverBadge(/100% left/, "100%"),
+    default: await popoverBadge(/88% used/, "88%"),
+    second: await popoverBadge(/\b0% used/, "0%"),
   }).toEqual({ default: defaultBadge, second: secondBadge });
 });
