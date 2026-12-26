@@ -13684,6 +13684,7 @@
   "a9de1f058a7e1f55": ["Wyjście: ", ["tokens"]],
   "82db242f36c41f16": "Okno kontekstu",
   "76ac2c166d21da10": "Ten agent nie podaje podziału na kategorie.",
+  "36885ea5a4e9790c": ["Ten serwer nie może jeszcze pokazać tu podziału. W Claude wyślij ", { "t": "code", "i": 1, "c": "/context" }, ", aby zobaczyć go na czacie."],
   "10a117dad814ca2a": "Agent nie działa. Wyślij wiadomość, aby zobaczyć podział na kategorie.",
   "b2a0a04b4f8b6bcc": ["Kompaktowanie przy ", ["tokens"]],
   "eaf3beb8101eccd9": "Nic nie wybrano",

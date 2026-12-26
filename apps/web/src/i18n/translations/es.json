@@ -12916,6 +12916,7 @@
   "a9de1f058a7e1f55": ["Salida: ", ["tokens"]],
   "82db242f36c41f16": "Ventana de contexto",
   "76ac2c166d21da10": "Este agente no informa de un desglose por categoría.",
+  "36885ea5a4e9790c": ["Este servidor aún no puede mostrar el desglose aquí. Con Claude, envía ", { "t": "code", "i": 1, "c": "/context" }, " para verlo en el chat."],
   "10a117dad814ca2a": "El agente no está en ejecución. Envía un mensaje para ver el desglose por categoría.",
   "b2a0a04b4f8b6bcc": ["Se compacta a los ", ["tokens"]],
   "eaf3beb8101eccd9": "Ninguna opción seleccionada",

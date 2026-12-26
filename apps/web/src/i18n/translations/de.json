@@ -13170,6 +13170,7 @@
   "a9de1f058a7e1f55": ["Ausgabe: ", ["tokens"]],
   "82db242f36c41f16": "Kontextfenster",
   "76ac2c166d21da10": "Dieser Agent meldet keine Aufschlüsselung nach Kategorie.",
+  "36885ea5a4e9790c": ["Dieser Server kann die Aufschlüsselung hier noch nicht anzeigen. Sende bei Claude ", { "t": "code", "i": 1, "c": "/context" }, ", um sie im Chat zu sehen."],
   "10a117dad814ca2a": "Der Agent läuft nicht. Sende eine Nachricht, um die Aufschlüsselung nach Kategorie zu sehen.",
   "b2a0a04b4f8b6bcc": ["Komprimierung bei ", ["tokens"]],
   "eaf3beb8101eccd9": "Nichts ausgewählt",

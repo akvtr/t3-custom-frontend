@@ -61,6 +61,11 @@ export function ContextBreakdown({
               query.error
             ) : result?.status === "unsupported" ? (
               <T>This agent doesn't report a breakdown by category.</T>
+            ) : result?.status === "server-outdated" ? (
+              <T>
+                This server can't show the breakdown here yet. With Claude, send{" "}
+                <code>/context</code> to see it in the chat.
+              </T>
             ) : threadId === null || result?.status === "session-stopped" ? (
               <T>The agent isn't running. Send a message to see the breakdown by category.</T>
             ) : (
