@@ -5263,6 +5263,8 @@ export const OrchestrationV2GetContextBreakdownResult = Schema.Union([
   /** Only a running agent session can answer. */
   Schema.Struct({ status: Schema.Literal("session-stopped") }),
   Schema.Struct({ status: Schema.Literal("unsupported") }),
+  /** Never sent: clients answer this for a server without the method. */
+  Schema.Struct({ status: Schema.Literal("server-outdated") }),
 ]);
 export type OrchestrationV2GetContextBreakdownResult =
   typeof OrchestrationV2GetContextBreakdownResult.Type;

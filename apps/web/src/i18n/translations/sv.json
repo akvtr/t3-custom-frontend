@@ -12660,6 +12660,7 @@
   "a9de1f058a7e1f55": ["Utdata: ", ["tokens"]],
   "82db242f36c41f16": "Kontextfönster",
   "76ac2c166d21da10": "Den här agenten rapporterar ingen fördelning per kategori.",
+  "36885ea5a4e9790c": ["Den här servern kan inte visa fördelningen här än. Skicka ", { "t": "code", "i": 1, "c": "/context" }, " med Claude för att se den i chatten."],
   "10a117dad814ca2a": "Agenten körs inte. Skicka ett meddelande för att se fördelningen per kategori.",
   "b2a0a04b4f8b6bcc": ["Komprimeras vid ", ["tokens"]],
   "eaf3beb8101eccd9": "Inget valt",

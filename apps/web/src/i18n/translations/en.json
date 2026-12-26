@@ -12386,6 +12386,7 @@
   "a9de1f058a7e1f55": ["Output: ", ["tokens"]],
   "82db242f36c41f16": "Context window",
   "76ac2c166d21da10": "This agent doesn't report a breakdown by category.",
+  "36885ea5a4e9790c": ["This server can't show the breakdown here yet. With Claude, send", " ", { "t": "code", "i": 1, "c": "/context" }, " to see it in the chat."],
   "10a117dad814ca2a": "The agent isn't running. Send a message to see the breakdown by category.",
   "b2a0a04b4f8b6bcc": ["Compacts at ", ["tokens"]],
   "eaf3beb8101eccd9": "None selected",

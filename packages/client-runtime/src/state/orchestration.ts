@@ -33,6 +33,7 @@ import {
   createEnvironmentCommand,
   type QueryAnswerHandler,
 } from "./runtime.ts";
+import { isUnknownRequestTag } from "./server.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
@@ -260,6 +261,13 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
     contextBreakdown: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:context-breakdown",
       tag: ORCHESTRATION_V2_WS_METHODS.getContextBreakdown,
+      execute: (input) =>
+        request(ORCHESTRATION_V2_WS_METHODS.getContextBreakdown, input).pipe(
+          Effect.catchCauseIf(
+            (cause) => isUnknownRequestTag(cause),
+            () => Effect.succeed({ status: "server-outdated" as const }),
+          ),
+        ),
       staleTimeMs: 0,
       idleTtlMs: 0,
     }),

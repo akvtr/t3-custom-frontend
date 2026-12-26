@@ -12979,6 +12979,7 @@
   "a9de1f058a7e1f55": ["Sortie : ", ["tokens"]],
   "82db242f36c41f16": "Fenêtre de contexte",
   "76ac2c166d21da10": "Cet agent ne fournit pas de détail par catégorie.",
+  "36885ea5a4e9790c": ["Ce serveur ne peut pas encore afficher le détail ici. Avec Claude, envoyez ", { "t": "code", "i": 1, "c": "/context" }, " pour le voir dans le chat."],
   "10a117dad814ca2a": "L’agent n’est pas en cours d’exécution. Envoyez un message pour voir le détail par catégorie.",
   "b2a0a04b4f8b6bcc": ["Compactage à ", ["tokens"]],
   "eaf3beb8101eccd9": "Aucune sélection",

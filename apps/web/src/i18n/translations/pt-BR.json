@@ -12878,6 +12878,7 @@
   "a9de1f058a7e1f55": ["Saída: ", ["tokens"]],
   "82db242f36c41f16": "Janela de contexto",
   "76ac2c166d21da10": "Este agente não informa um detalhamento por categoria.",
+  "36885ea5a4e9790c": ["Este servidor ainda não consegue mostrar o detalhamento aqui. Com o Claude, envie ", { "t": "code", "i": 1, "c": "/context" }, " para vê-lo no chat."],
   "10a117dad814ca2a": "O agente não está em execução. Envie uma mensagem para ver o detalhamento por categoria.",
   "b2a0a04b4f8b6bcc": ["Compacta em ", ["tokens"]],
   "eaf3beb8101eccd9": "Nenhuma opção selecionada",
