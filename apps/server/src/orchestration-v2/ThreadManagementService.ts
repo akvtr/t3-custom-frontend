@@ -20,6 +20,8 @@ import {
   type OrchestrationV2SearchThreadInput,
   type OrchestrationV2SearchThreadResult,
   type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2GetContextBreakdownInput,
+  type OrchestrationV2GetContextBreakdownResult,
   type OrchestrationV2StopWorkflowInput,
   type OrchestrationV2ForceStopThreadInput,
   type OrchestrationV2ForceStopThreadResult,
@@ -40,6 +42,7 @@ import {
   isDelegatedAppThread,
   isListedThreadLineage,
   isOrchestrationV2WorkActive,
+  OrchestrationV2GetContextBreakdownError,
   OrchestrationV2StopWorkflowError,
   OrchestrationV2ForceStopThreadError,
 } from "@t3tools/contracts/orchestrationV2";
@@ -645,6 +648,13 @@ export interface ThreadManagementServiceShape {
   readonly stopWorkflow: (
     input: OrchestrationV2StopWorkflowInput,
   ) => Effect.Effect<void, OrchestrationV2StopWorkflowError>;
+  /** What fills the context window of the thread's running session, by category. */
+  readonly getContextBreakdown: (
+    input: OrchestrationV2GetContextBreakdownInput,
+  ) => Effect.Effect<
+    OrchestrationV2GetContextBreakdownResult,
+    OrchestrationV2GetContextBreakdownError
+  >;
   /**
    * Kills the thread's agent for a provider that no longer responds, then ends
    * its turn as interrupted. Never kills a process other working threads share.
@@ -2367,6 +2377,44 @@ const make = Effect.gen(function* () {
     (effect, input) => effect.pipe((effect) => threadDispatch.withLock(input.threadId, effect)),
   );
 
+  const getContextBreakdown: ThreadManagementServiceShape["getContextBreakdown"] = Effect.fn(
+    "ThreadManagementService.getContextBreakdown",
+  )(
+    function* (input) {
+      const { thread, providerThreads } = yield* orchestrator.getThreadRecords(input.threadId, [
+        "providerThreads",
+      ]);
+      const providerThread = providerThreads.find(
+        (candidate) =>
+          candidate.id === thread.activeProviderThreadId &&
+          candidate.appThreadId === input.threadId,
+      );
+      if (providerThread?.providerSessionId == null) return { status: "session-stopped" as const };
+      const runtime = yield* sessions.get(providerThread.providerSessionId);
+      if (Option.isNone(runtime)) return { status: "session-stopped" as const };
+      if (runtime.value.readContextBreakdown === undefined) {
+        return { status: "unsupported" as const };
+      }
+      const breakdown = yield* runtime.value
+        .readContextBreakdown({ providerThread })
+        .pipe(Effect.timeout("15 seconds"));
+      return breakdown === null
+        ? { status: "unsupported" as const }
+        : { status: "available" as const, breakdown };
+    },
+    (effect, input) =>
+      effect.pipe(
+        Effect.catchTags({
+          ProviderAdapterSessionStoppedError: () =>
+            Effect.succeed({ status: "session-stopped" as const }),
+        }),
+        Effect.mapError(
+          (cause) =>
+            new OrchestrationV2GetContextBreakdownError({ threadId: input.threadId, cause }),
+        ),
+      ),
+  );
+
   const awaitBackgroundTasks: ThreadManagementServiceShape["awaitBackgroundTasks"] = Effect.fn(
     "ThreadManagementService.awaitBackgroundTasks",
   )(function* (input) {
@@ -2741,6 +2789,7 @@ const make = Effect.gen(function* () {
     interruptThread,
     stopDelegatedTasks,
     stopWorkflow,
+    getContextBreakdown,
     forceStopThread,
     awaitBackgroundTasks,
     getThreadEventSequence: orchestrator.getThreadEventSequence,

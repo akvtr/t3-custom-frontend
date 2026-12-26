@@ -3724,6 +3724,8 @@ const layerWsRpc = (
             readWorkflowScript({ scriptPath: input.scriptPath }),
           [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: (input) =>
             nativeChildWork.getNativeChildWork(input),
+          [ORCHESTRATION_V2_WS_METHODS.getContextBreakdown]: (input) =>
+            threadManagement.getContextBreakdown(input),
           [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: (input) =>
             threadManagement.getTurnItem(input).pipe(
               Effect.mapError(

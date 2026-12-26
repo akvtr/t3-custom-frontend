@@ -18,6 +18,7 @@ import {
 import { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
+  type OrchestrationV2ContextBreakdown,
   type OrchestrationV2HistoricalMessage,
   OrchestrationV2AppThread,
   OrchestrationV2ConversationMessage,
@@ -1037,6 +1038,13 @@ export interface ProviderAdapterSessionRuntime {
    * leaves `autoCompactThreshold` out. Only background compaction reads it.
    */
   readonly compactionThreshold?: (nativeThreadId: string) => Effect.Effect<number | undefined>;
+  /**
+   * What fills the running session's context window, by category. Null when the provider's
+   * version does not classify it.
+   */
+  readonly readContextBreakdown?: (input: {
+    readonly providerThread: OrchestrationV2ProviderThread;
+  }) => Effect.Effect<OrchestrationV2ContextBreakdown | null, ProviderAdapterError>;
   /** Best effort removal of a copy that will not be applied. */
   readonly discardPreparedCompaction?: (
     prepared: ProviderAdapterPreparedCompaction,

@@ -88,6 +88,7 @@ import {
   type SpawnedProcess as ClaudeSpawnedProcess,
   type SDKAssistantMessage,
   type SDKAPIRetryMessage,
+  type SDKControlGetContextUsageResponse,
   type SDKMessage,
   type SDKRateLimitInfo,
   type SDKResultMessage,
@@ -150,6 +151,7 @@ import {
   type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2ProviderRetry,
   type OrchestrationV2ProviderSession,
+  type OrchestrationV2ContextBreakdown,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2RuntimeRequest,
@@ -392,6 +394,24 @@ function claudeAutoCompactThreshold(autoCompactWindow: string, maxTokens: number
   return windowTokens > 0 && (maxTokens === null || windowTokens < maxTokens)
     ? { autoCompactThreshold: windowTokens - CLAUDE_AUTO_COMPACT_RESERVE_TOKENS }
     : {};
+}
+
+/** Null from a CLI too old to classify its rows; their English names are not stable to match on. */
+function claudeContextBreakdown(
+  usage: SDKControlGetContextUsageResponse,
+): OrchestrationV2ContextBreakdown | null {
+  const categories = usage.categories.flatMap(({ id, name, tokens, kind }) =>
+    // Deferred rows are tool schemas outside the window.
+    tokens > 0 && (kind === "used" || kind === "buffer" || kind === "free")
+      ? [{ id: id ?? name, name, tokens: Math.round(tokens), kind }]
+      : [],
+  );
+  if (categories.length === 0) return null;
+  return {
+    usedTokens: Math.round(usage.totalTokens),
+    maxTokens: Math.round(usage.maxTokens),
+    categories,
+  };
 }
 
 function optionalClaudeUsageTokenCount(value: unknown): number | undefined {
@@ -2311,6 +2331,11 @@ export const makeClaudeQueryRunner = (
 
       const failedStdio = () =>
         Array.from(routes?.values() ?? []).flatMap((route) => (route.failed() ? [route.name] : []));
+      // The summary answers from the last response and local estimates, without API calls.
+      const contextUsage = Effect.tryPromise({
+        try: () => queryRuntime.getContextUsage({ detail: "summary" }),
+        catch: (cause) => queryRunnerError(cause, "getContextUsage"),
+      });
       return {
         ...(stdio && { failedStdio, lostStdioRoute: stdio.lostStdioRoute }),
         retriedMcpServers: background.map(([name]) => name),
@@ -2604,11 +2629,8 @@ export const makeClaudeQueryRunner = (
             Effect.orElseSucceed(() => false),
           ),
         ),
-        // The summary answers from the last response and local estimates, without API calls.
-        autoCompactThreshold: Effect.tryPromise({
-          try: () => queryRuntime.getContextUsage({ detail: "summary" }),
-          catch: (cause) => queryRunnerError(cause, "getContextUsage"),
-        }).pipe(
+        contextUsage,
+        autoCompactThreshold: contextUsage.pipe(
           Effect.map((usage) =>
             usage.isAutoCompactEnabled ? usage.autoCompactThreshold : undefined,
           ),
@@ -18985,6 +19007,24 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 enabled ? autoCompactThresholds.get(nativeThreadId) : undefined,
               ),
             ),
+          readContextBreakdown: Effect.fn("ClaudeAdapter.readContextBreakdown")(function* ({
+            providerThread,
+          }) {
+            const { query } = yield* liveQueryForThread(providerThread);
+            if (query.contextUsage === undefined) return null;
+            return claudeContextBreakdown(
+              yield* query.contextUsage.pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderAdapter.ProviderAdapterProtocolError({
+                      driver: CLAUDE_PROVIDER,
+                      detail: "Claude's context usage could not be read.",
+                      cause,
+                    }),
+                ),
+              ),
+            );
+          }),
           reportsSteerAcceptance: true,
           steerTurn,
           mcpApps: {

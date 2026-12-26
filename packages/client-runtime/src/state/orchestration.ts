@@ -256,6 +256,13 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       staleTimeMs: 0,
       idleTtlMs: 0,
     }),
+    // Mounted only while the breakdown is open; the context changes between opens.
+    contextBreakdown: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:orchestration:context-breakdown",
+      tag: ORCHESTRATION_V2_WS_METHODS.getContextBreakdown,
+      staleTimeMs: 0,
+      idleTtlMs: 0,
+    }),
     stopWorkflow: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:orchestration:stop-workflow",
       tag: ORCHESTRATION_V2_WS_METHODS.stopWorkflow,
