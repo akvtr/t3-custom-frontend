@@ -471,7 +471,7 @@ export function limitReading(
   return { window, pool, weeklyMembers, left, displayed, pace, timeLeft, next, ahead, tone };
 }
 
-export function limitValueColor(tone: UsageTone) {
+function limitValueColor(tone: UsageTone) {
   return tone === "error"
     ? "text-error-foreground"
     : tone === "warning"

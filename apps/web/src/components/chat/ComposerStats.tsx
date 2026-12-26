@@ -19,12 +19,7 @@ import { cn } from "../../lib/utils";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { responseOutputSpeed, turnOutputSpeed } from "./composerStats.logic";
-import {
-  limitReading,
-  limitValueColor,
-  openUsageLimits,
-  type ThreadDetailsUsageInput,
-} from "./ThreadDetailsUsage";
+import { limitReading, openUsageLimits, type ThreadDetailsUsageInput } from "./ThreadDetailsUsage";
 import { resolveThreadDetailsLimits, resolveThreadHttpQuotas } from "./ThreadDetailsUsage.logic";
 
 /** Limits shown in the row itself, by their usual length. The tooltip lists every limit. */
@@ -33,6 +28,12 @@ const INLINE_LIMIT_KINDS = ["session", "weekly", "monthly"] as const;
 const NO_VALUE = "-";
 const STAT_CLASS =
   "flex h-6 min-w-0 items-center gap-1.5 rounded-md px-1.5 whitespace-nowrap tabular-nums outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+
+/** Dimmed at rest so the value brightens on hover together with the muted text around it. */
+const LIMIT_TONE_CLASS = {
+  error: "text-error-foreground/75 group-hover/limits-stat:text-error-foreground",
+  warning: "text-warning-foreground/75 group-hover/limits-stat:text-warning-foreground",
+} as const;
 
 /** Subscription limits, context use and output speed, in the composer's footer. Narrow composers wrap it below the controls. */
 export function ComposerStats({
@@ -93,7 +94,7 @@ function LimitsStat({
       label: window.label,
       displayed,
       value: gt`${{ used: displayed }}% used`,
-      color: tone === null ? undefined : limitValueColor(tone),
+      color: tone === null ? undefined : LIMIT_TONE_CLASS[tone],
     };
   });
   const inlineLimits = INLINE_LIMIT_KINDS.flatMap((kind) => {
@@ -112,7 +113,7 @@ function LimitsStat({
             to="/usage"
             onClick={openUsageLimits}
             aria-label={[gt`Usage limits`, ...details.map(({ text }) => text)].join(". ")}
-            className={STAT_CLASS}
+            className={cn("group/limits-stat", STAT_CLASS)}
           />
         }
       >
@@ -121,8 +122,8 @@ function LimitsStat({
         {inlineLimits.map(({ key, shortLabel, displayed, color }, index) => (
           <Fragment key={key}>
             {index > 0 ? <span>/</span> : null}
-            <span className={cn(color)}>
-              {shortLabel} {displayed}%
+            <span>
+              {shortLabel} <span className={color}>{displayed}%</span>
             </span>
           </Fragment>
         ))}
