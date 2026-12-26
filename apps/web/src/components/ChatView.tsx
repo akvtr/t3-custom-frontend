@@ -4616,6 +4616,7 @@ export default function ChatView(props: ChatViewProps) {
                                 stats={
                                   <ComposerStats
                                     environmentId={environmentId}
+                                    threadId={isServerThread ? threadId : null}
                                     cwd={gitCwd}
                                     threadKey={routeThreadKey}
                                     usage={threadUsage}

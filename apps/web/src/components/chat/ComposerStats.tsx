@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2ProviderTurn,
   OrchestrationV2ProviderTurnTokenUsage,
@@ -17,7 +17,10 @@ import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { USAGE_LIMITS_SHOW_USED } from "../../lib/usageLimitsDisplay";
 import { cn } from "../../lib/utils";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { composerFloatingLayerProps } from "./composerEventScope";
+import { ContextBreakdown } from "./ContextBreakdown";
 import { responseOutputSpeed, turnOutputSpeed } from "./composerStats.logic";
 import { limitReading, openUsageLimits, type ThreadDetailsUsageInput } from "./ThreadDetailsUsage";
 import { resolveThreadDetailsLimits, resolveThreadHttpQuotas } from "./ThreadDetailsUsage.logic";
@@ -38,6 +41,7 @@ const LIMIT_TONE_CLASS = {
 /** Subscription limits, context use and output speed, in the composer's footer. Narrow composers wrap it below the controls. */
 export function ComposerStats({
   environmentId,
+  threadId,
   cwd,
   threadKey,
   usage,
@@ -45,6 +49,8 @@ export function ComposerStats({
   turns,
 }: {
   readonly environmentId: EnvironmentId;
+  /** Null for a draft. */
+  readonly threadId: ThreadId | null;
   readonly cwd: string | null;
   readonly threadKey: string;
   readonly usage: ThreadDetailsUsageInput;
@@ -57,7 +63,11 @@ export function ComposerStats({
       className="order-last flex shrink-0 basis-full flex-wrap items-center gap-x-1 pt-1 text-xs text-muted-foreground @2xl/composer-surface:order-none @2xl/composer-surface:basis-auto @2xl/composer-surface:pt-0"
     >
       <LimitsStat environmentId={environmentId} cwd={cwd} usage={usage} />
-      <ContextStat contextWindow={usage.contextWindow} />
+      <ContextStat
+        environmentId={environmentId}
+        threadId={threadId}
+        contextWindow={usage.contextWindow}
+      />
       <SpeedStat key={threadKey} tokenUsage={tokenUsage} turns={turns} />
     </div>
   );
@@ -138,8 +148,12 @@ function LimitsStat({
 }
 
 function ContextStat({
+  environmentId,
+  threadId,
   contextWindow,
 }: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId | null;
   readonly contextWindow: ThreadDetailsUsageInput["contextWindow"];
 }) {
   const gt = useGT();
@@ -155,13 +169,40 @@ function ContextStat({
       ? usedTokens
       : `${usedTokens} / ${formatContextWindowTokens(maxTokens, locale)}`;
   const detail = used === null ? gt`Unavailable` : gt`${{ used }}% used`;
+  const title = gt`Context window`;
+  const shown = used === null ? value : `${value} (${used}%)`;
   return (
-    <Stat
-      icon={<ActivityIcon aria-hidden className="size-3.5 shrink-0" />}
-      title={gt`Context window`}
-      details={[detail]}
-      value={used === null ? value : `${value} (${used}%)`}
-    />
+    <Popover>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label={[`${title}: ${shown}`, detail].join(". ")}
+                  className={cn("cursor-pointer data-popup-open:text-foreground", STAT_CLASS)}
+                />
+              }
+            />
+          }
+        >
+          <ActivityIcon aria-hidden className="size-3.5 shrink-0" />
+          {shown}
+        </TooltipTrigger>
+        <StatTooltip title={title}>
+          <span>{detail}</span>
+          <span>{gt`Click for a breakdown`}</span>
+        </StatTooltip>
+      </Tooltip>
+      <PopoverPopup {...composerFloatingLayerProps} side="top" width="md">
+        <ContextBreakdown
+          environmentId={environmentId}
+          threadId={threadId}
+          contextWindow={contextWindow}
+        />
+      </PopoverPopup>
+    </Popover>
   );
 }
 

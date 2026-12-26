@@ -4559,6 +4559,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getThreadProjection: "orchestration.getThreadProjection",
   getWorkflowScript: "orchestration.getWorkflowScript",
   getNativeChildWork: "orchestration.getNativeChildWork",
+  getContextBreakdown: "orchestration.getContextBreakdown",
   stopWorkflow: "orchestration.stopWorkflow",
   forceStopThread: "orchestration.forceStopThread",
   getTurnItem: "orchestration.getTurnItem",
@@ -5231,6 +5232,53 @@ export class OrchestrationV2GetNativeChildWorkError extends Schema.TaggedError<O
   }
 }
 
+export const OrchestrationV2GetContextBreakdownInput = Schema.Struct({
+  threadId: ThreadId,
+});
+export type OrchestrationV2GetContextBreakdownInput =
+  typeof OrchestrationV2GetContextBreakdownInput.Type;
+
+export const OrchestrationV2ContextCategory = Schema.Struct({
+  /** Stable provider id, such as `system_prompt`. Clients show `name` for ids they don't know. */
+  id: Schema.String,
+  name: Schema.String,
+  tokens: NonNegativeInt,
+  /** `buffer` is space the provider holds back for compaction. */
+  kind: Schema.Literals(["used", "buffer", "free"]),
+});
+export type OrchestrationV2ContextCategory = typeof OrchestrationV2ContextCategory.Type;
+
+export const OrchestrationV2ContextBreakdown = Schema.Struct({
+  usedTokens: NonNegativeInt,
+  maxTokens: NonNegativeInt,
+  categories: Schema.Array(OrchestrationV2ContextCategory),
+});
+export type OrchestrationV2ContextBreakdown = typeof OrchestrationV2ContextBreakdown.Type;
+
+export const OrchestrationV2GetContextBreakdownResult = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("available"),
+    breakdown: OrchestrationV2ContextBreakdown,
+  }),
+  /** Only a running agent session can answer. */
+  Schema.Struct({ status: Schema.Literal("session-stopped") }),
+  Schema.Struct({ status: Schema.Literal("unsupported") }),
+]);
+export type OrchestrationV2GetContextBreakdownResult =
+  typeof OrchestrationV2GetContextBreakdownResult.Type;
+
+export class OrchestrationV2GetContextBreakdownError extends Schema.TaggedError<OrchestrationV2GetContextBreakdownError>()(
+  "OrchestrationV2GetContextBreakdownError",
+  {
+    threadId: ThreadId,
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return "Failed to read the context breakdown.";
+  }
+}
+
 const WORKFLOW_FILE_ERROR_MESSAGES = {
   "invalid-path": "Workflow files must be absolute paths with the expected extension.",
   "root-unavailable": "Workflow file root unavailable.",
@@ -5440,6 +5488,10 @@ export const OrchestrationV2RpcSchemas = {
   getNativeChildWork: {
     input: OrchestrationV2GetNativeChildWorkInput,
     output: OrchestrationV2GetNativeChildWorkResult,
+  },
+  getContextBreakdown: {
+    input: OrchestrationV2GetContextBreakdownInput,
+    output: OrchestrationV2GetContextBreakdownResult,
   },
   getTurnItem: {
     input: OrchestrationV2GetTurnItemInput,
