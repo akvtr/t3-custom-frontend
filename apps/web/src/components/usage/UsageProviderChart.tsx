@@ -1,27 +1,41 @@
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import type { UsageProviderKind } from "@t3tools/contracts/usage";
 import { T, useGT, useLocale, useMessages } from "gt-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 
 import type { DailyTotals, HourlyTotals } from "@t3tools/shared/usageMerge";
 import {
   formatDayShort,
   formatHourShort,
+  formatPercent,
   formatTokens,
   formatUsd,
 } from "@t3tools/shared/usageFormat";
 import { formatRelativeHourShort } from "@t3tools/shared/usageFormatCopy";
 import { cn } from "~/lib/utils";
-import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "./usageProviders";
+import { PROVIDER_PRESENTATION } from "./usageProviders";
 import { observeResize } from "~/lib/observeResize";
+import {
+  BAR_PLOT_TOP,
+  BAR_VIEW_HEIGHT,
+  PLOT_TOP,
+  SHARE_TICKS,
+  SHARE_VIEW_HEIGHT,
+  VIEW_HEIGHT,
+  VIEW_WIDTH,
+  buildAmountChart,
+  buildPeriodColumns,
+  buildShareChart,
+  shareToY,
+  valueToY,
+  type DayColumn,
+  type UsageChartMetric,
+  type UsageChartMode,
+} from "./usageProviderChart.logic";
 
-const VIEW_WIDTH = 960;
-const VIEW_HEIGHT = 260;
-const TICK_COUNT = 4;
-const PLOT_TOP = 8;
+export type { DayColumn, UsageChartMetric, UsageChartMode } from "./usageProviderChart.logic";
+
 const NONE_LOADING: ReadonlySet<UsageProviderKind> = new Set();
-
-export type UsageChartMetric = "tokens" | "cost";
 
 interface UsageProviderChartProps {
   readonly providers: readonly UsageProviderKind[];
@@ -31,204 +45,11 @@ interface UsageProviderChartProps {
   readonly hours: readonly string[];
   readonly hourly: readonly HourlyTotals[];
   readonly metric: UsageChartMetric;
+  readonly mode?: UsageChartMode;
   readonly referenceTime: string | undefined;
   readonly resolution: "day" | "hour";
   readonly timeZone: string;
   readonly hour12: boolean;
-}
-
-export interface DayColumn {
-  readonly bands: readonly {
-    readonly provider: UsageProviderKind;
-    readonly value: number;
-  }[];
-  readonly total: number;
-}
-
-interface Point {
-  readonly x: number;
-  readonly y: number;
-}
-
-function valueFor(
-  totals: DailyTotals | HourlyTotals | undefined,
-  provider: UsageProviderKind,
-  metric: UsageChartMetric,
-): number {
-  const entry = totals?.byProvider.get(provider);
-  if (entry === undefined) return 0;
-  return metric === "tokens" ? entry.totalTokens : entry.costUsd;
-}
-
-function buildPeriodColumns(
-  periods: readonly string[],
-  byPeriod: ReadonlyMap<string, DailyTotals | HourlyTotals>,
-  metric: UsageChartMetric,
-): readonly DayColumn[] {
-  return periods.map((period) => {
-    const entry = byPeriod.get(period);
-    const bands = PROVIDER_ORDER.map((provider) => ({
-      provider,
-      value: valueFor(entry, provider, metric),
-    }));
-    return { bands, total: bands.reduce((sum, band) => sum + band.value, 0) };
-  });
-}
-
-function monotoneTangents(points: readonly Point[]): readonly number[] {
-  const count = points.length;
-  if (count < 2) return [0];
-
-  const slopes: number[] = [];
-  for (let index = 0; index < count - 1; index += 1) {
-    const dx = (points[index + 1]?.x ?? 0) - (points[index]?.x ?? 0);
-    const dy = (points[index + 1]?.y ?? 0) - (points[index]?.y ?? 0);
-    slopes.push(dx === 0 ? 0 : dy / dx);
-  }
-
-  const tangents: number[] = Array.from({ length: count }, () => 0);
-  tangents[0] = slopes[0] ?? 0;
-  tangents[count - 1] = slopes[count - 2] ?? 0;
-  for (let index = 1; index < count - 1; index += 1) {
-    const previous = slopes[index - 1] ?? 0;
-    const next = slopes[index] ?? 0;
-    tangents[index] = previous * next <= 0 ? 0 : (previous + next) / 2;
-  }
-
-  for (let index = 0; index < count - 1; index += 1) {
-    const slope = slopes[index] ?? 0;
-    if (slope === 0) {
-      tangents[index] = 0;
-      tangents[index + 1] = 0;
-      continue;
-    }
-    const a = (tangents[index] ?? 0) / slope;
-    const b = (tangents[index + 1] ?? 0) / slope;
-    const magnitude = a * a + b * b;
-    if (magnitude > 9) {
-      const scale = 3 / Math.sqrt(magnitude);
-      tangents[index] = scale * a * slope;
-      tangents[index + 1] = scale * b * slope;
-    }
-  }
-
-  return tangents;
-}
-
-interface CurveSegment {
-  readonly from: Point;
-  readonly c1: Point;
-  readonly c2: Point;
-  readonly to: Point;
-}
-
-function smoothCurve(points: readonly Point[]): readonly CurveSegment[] {
-  if (points.length < 2) return [];
-  const tangents = monotoneTangents(points);
-  const segments: CurveSegment[] = [];
-
-  for (let index = 0; index < points.length - 1; index += 1) {
-    const from = points[index];
-    const to = points[index + 1];
-    if (from === undefined || to === undefined) continue;
-    const dx = to.x - from.x;
-    segments.push({
-      from,
-      c1: { x: from.x + dx / 3, y: from.y + ((tangents[index] ?? 0) * dx) / 3 },
-      c2: { x: to.x - dx / 3, y: to.y - ((tangents[index + 1] ?? 0) * dx) / 3 },
-      to,
-    });
-  }
-  return segments;
-}
-
-function curvePath(segments: readonly CurveSegment[]): string {
-  const first = segments[0];
-  if (first === undefined) return "";
-  let path = `M${first.from.x.toFixed(2)},${first.from.y.toFixed(2)}`;
-  for (const segment of segments) {
-    path += ` C${segment.c1.x.toFixed(2)},${segment.c1.y.toFixed(2)} ${segment.c2.x.toFixed(2)},${segment.c2.y.toFixed(2)} ${segment.to.x.toFixed(2)},${segment.to.y.toFixed(2)}`;
-  }
-  return path;
-}
-
-function areaPath(line: string) {
-  return line === "" ? "" : `${line} L${VIEW_WIDTH},${VIEW_HEIGHT} L0,${VIEW_HEIGHT} Z`;
-}
-
-function niceScale(
-  peak: number,
-  count: number,
-  minStep: number,
-): { max: number; ticks: readonly number[] } {
-  if (peak <= 0) return { max: 0, ticks: [0] };
-
-  const rawStep = peak / count;
-  const magnitude = 10 ** Math.floor(Math.log10(rawStep));
-  const normalized = rawStep / magnitude;
-  const step = Math.max(
-    (normalized > 5 ? 10 : normalized > 2 ? 5 : normalized > 1 ? 2 : 1) * magnitude,
-    minStep,
-  );
-
-  const max = Math.ceil(peak / step) * step;
-  const ticks: number[] = [];
-  for (let value = 0; value <= max + step * 1e-6; value += step) ticks.push(value);
-  return { max, ticks };
-}
-
-const PLACEHOLDER_TICKS = Array.from({ length: TICK_COUNT + 1 }, (_, index) => index);
-
-function chartScale(
-  columns: readonly DayColumn[],
-  loadingProviders: ReadonlySet<UsageProviderKind>,
-  minStep: number,
-) {
-  // Layered series each start at zero; summing peaks would waste plot height.
-  const peak = columns.reduce(
-    (max, column) => column.bands.reduce((inner, band) => Math.max(inner, band.value), max),
-    0,
-  );
-  return peak === 0 && loadingProviders.size > 0
-    ? { max: TICK_COUNT, ticks: PLACEHOLDER_TICKS, labeled: false }
-    : { ...niceScale(peak, TICK_COUNT, minStep), labeled: true };
-}
-
-function valueToY(value: number, max: number) {
-  return max === 0 ? VIEW_HEIGHT : VIEW_HEIGHT - (value / max) * (VIEW_HEIGHT - PLOT_TOP);
-}
-
-function buildChart(
-  periods: readonly string[],
-  byPeriod: ReadonlyMap<string, DailyTotals | HourlyTotals>,
-  metric: UsageChartMetric,
-  providers: readonly UsageProviderKind[],
-  loadingProviders: ReadonlySet<UsageProviderKind>,
-) {
-  const columns = buildPeriodColumns(periods, byPeriod, metric);
-  // Labels show whole tokens or whole cents, so finer steps would repeat a label.
-  const scale = chartScale(columns, loadingProviders, metric === "tokens" ? 1 : 0.01);
-  const stepX = periods.length < 2 ? 0 : VIEW_WIDTH / (periods.length - 1);
-  const paths = providers.map((provider) => {
-    const slot = PROVIDER_ORDER.indexOf(provider);
-    const line = curvePath(
-      smoothCurve(
-        columns.map((column, periodIndex) => ({
-          x: periodIndex * stepX,
-          y: valueToY(column.bands[slot]?.value ?? 0, scale.max),
-        })),
-      ),
-    );
-    return {
-      provider,
-      loading: loadingProviders.has(provider),
-      total: columns.reduce((sum, column) => sum + (column.bands[slot]?.value ?? 0), 0),
-      line,
-      area: areaPath(line),
-    };
-  });
-
-  return { columns, scale, stepX, paths: paths.toSorted((a, b) => b.total - a.total) };
 }
 
 function UsageChartTooltip({
@@ -238,6 +59,7 @@ function UsageChartTooltip({
   providers,
   loadingProviders,
   format,
+  showShare,
 }: {
   readonly tooltipRef: React.Ref<HTMLDivElement>;
   readonly label: string;
@@ -245,12 +67,18 @@ function UsageChartTooltip({
   readonly providers: readonly UsageProviderKind[];
   readonly loadingProviders: ReadonlySet<UsageProviderKind>;
   readonly format: (value: number) => string;
+  readonly showShare: boolean;
 }) {
+  const locale = useLocale();
   const partial = providers.some((provider) => loadingProviders.has(provider));
+  const total = column?.total ?? 0;
   return (
     <div
       ref={tooltipRef}
-      className="surface-glass pointer-events-none absolute z-10 min-w-36 max-w-full rounded-xl border border-border/50 px-2.5 py-2 text-xs shadow-lg"
+      className={cn(
+        "surface-glass pointer-events-none absolute z-10 max-w-full rounded-xl border border-border/50 px-2.5 py-2 text-xs shadow-lg",
+        showShare ? "min-w-44" : "min-w-36",
+      )}
       style={{
         left: "var(--usage-tooltip-left, 0px)",
         top: "var(--usage-tooltip-top, 0px)",
@@ -259,6 +87,8 @@ function UsageChartTooltip({
       <div className="mb-1 text-muted-foreground">{label}</div>
       {providers.map((provider) => {
         const { label: providerLabel, driverKind } = PROVIDER_PRESENTATION[provider];
+        const value = column?.bands.find((band) => band.provider === provider)?.value ?? 0;
+        const share = total > 0 ? value / total : 0;
         return (
           <div key={provider} className="flex items-center justify-between gap-3">
             <span className="flex items-center gap-1.5 text-muted-foreground">
@@ -269,13 +99,26 @@ function UsageChartTooltip({
               />
               {providerLabel}
             </span>
-            <span
-              className={cn(
-                "tabular-nums",
-                loadingProviders.has(provider) ? "text-muted-foreground" : "text-foreground",
-              )}
-            >
-              {format(column?.bands.find((band) => band.provider === provider)?.value ?? 0)}
+            <span className="flex items-center gap-2 tabular-nums">
+              {showShare ? (
+                <span
+                  className={cn(
+                    loadingProviders.has(provider) ? "text-muted-foreground" : "text-foreground",
+                  )}
+                >
+                  {formatPercent(share, undefined, locale)}
+                </span>
+              ) : null}
+              <span
+                className={cn(
+                  showShare && "min-w-12 text-right",
+                  showShare || loadingProviders.has(provider)
+                    ? "text-muted-foreground"
+                    : "text-foreground",
+                )}
+              >
+                {format(value)}
+              </span>
             </span>
           </div>
         );
@@ -285,41 +128,25 @@ function UsageChartTooltip({
           <T>Total</T>
         </span>
         <span className={cn("tabular-nums", partial ? "text-muted-foreground" : "text-foreground")}>
-          {format(column?.total ?? 0)}
+          {format(total)}
         </span>
       </div>
     </div>
   );
 }
 
-function UsageChartPlot({
-  periods,
-  columns,
-  stepX,
-  providers,
-  loadingProviders,
-  format,
-  formatTooltipPeriod,
-  children,
-}: {
-  readonly periods: readonly string[];
-  readonly columns: readonly DayColumn[];
-  readonly stepX: number;
-  readonly providers: readonly UsageProviderKind[];
-  readonly loadingProviders: ReadonlySet<UsageProviderKind>;
-  readonly format: (value: number) => string;
-  readonly formatTooltipPeriod: (period: string) => string;
-  readonly children: React.ReactNode;
-}) {
+function usePlotHover(periodsLength: number, mode: UsageChartMode) {
   // The pointer's x as a fraction of the plot, so a period change re-derives the hovered bucket.
   const [hoverFraction, setHoverFraction] = useState<number | null>(null);
   const plotRef = useRef<HTMLDivElement | null>(null);
   const tooltipRef = useRef<HTMLDivElement | null>(null);
   const hoverPositionRef = useRef<{ x: number; y: number } | null>(null);
   const hoverIndex =
-    hoverFraction === null || periods.length === 0
+    hoverFraction === null || periodsLength === 0
       ? null
-      : Math.min(periods.length - 1, Math.round(hoverFraction * (periods.length - 1)));
+      : mode === "share"
+        ? Math.min(periodsLength - 1, Math.max(0, Math.floor(hoverFraction * periodsLength)))
+        : Math.min(periodsLength - 1, Math.round(hoverFraction * (periodsLength - 1)));
 
   const positionTooltip = () => {
     const plot = plotRef.current;
@@ -360,7 +187,7 @@ function UsageChartPlot({
 
   const handleMove = (event: React.MouseEvent<HTMLDivElement>) => {
     const plot = plotRef.current;
-    if (plot === null || periods.length === 0) return;
+    if (plot === null || periodsLength === 0) return;
     const bounds = plot.getBoundingClientRect();
     if (bounds.width === 0) return;
     const localX = Math.min(bounds.width, Math.max(0, event.clientX - bounds.left));
@@ -370,6 +197,37 @@ function UsageChartPlot({
     setHoverFraction(localX / bounds.width);
   };
 
+  const handleLeave = () => {
+    hoverPositionRef.current = null;
+    setHoverFraction(null);
+  };
+
+  return { plotRef, tooltipRef, hoverIndex, handleMove, handleLeave };
+}
+
+function UsageChartPlot({
+  periods,
+  columns,
+  stepX,
+  providers,
+  loadingProviders,
+  format,
+  formatTooltipPeriod,
+  children,
+}: {
+  readonly periods: readonly string[];
+  readonly columns: readonly DayColumn[];
+  readonly stepX: number;
+  readonly providers: readonly UsageProviderKind[];
+  readonly loadingProviders: ReadonlySet<UsageProviderKind>;
+  readonly format: (value: number) => string;
+  readonly formatTooltipPeriod: (period: string) => string;
+  readonly children: React.ReactNode;
+}) {
+  const { plotRef, tooltipRef, hoverIndex, handleMove, handleLeave } = usePlotHover(
+    periods.length,
+    "amount",
+  );
   const hoveredPeriod = hoverIndex === null ? undefined : periods[hoverIndex];
 
   return (
@@ -377,10 +235,7 @@ function UsageChartPlot({
       ref={plotRef}
       className="relative h-56 flex-1"
       onMouseMove={handleMove}
-      onMouseLeave={() => {
-        hoverPositionRef.current = null;
-        setHoverFraction(null);
-      }}
+      onMouseLeave={handleLeave}
     >
       <svg
         className="h-full w-full"
@@ -411,8 +266,253 @@ function UsageChartPlot({
           providers={providers}
           loadingProviders={loadingProviders}
           format={format}
+          showShare={false}
         />
       )}
+    </div>
+  );
+}
+
+function UsageShareChartView({
+  periods,
+  columns,
+  metric,
+  providers,
+  loadingProviders,
+  format,
+  formatTooltipPeriod,
+}: {
+  readonly periods: readonly string[];
+  readonly columns: readonly DayColumn[];
+  readonly metric: UsageChartMetric;
+  readonly providers: readonly UsageProviderKind[];
+  readonly loadingProviders: ReadonlySet<UsageProviderKind>;
+  readonly format: (value: number) => string;
+  readonly formatTooltipPeriod: (period: string) => string;
+}) {
+  const locale = useLocale();
+  const gradientPrefix = useId().replace(/:/g, "");
+  const { barScale, slotWidth, bands } = buildShareChart(
+    periods,
+    columns,
+    metric,
+    providers,
+    loadingProviders,
+  );
+  const { plotRef, tooltipRef, hoverIndex, handleMove, handleLeave } = usePlotHover(
+    periods.length,
+    "share",
+  );
+  const hoveredPeriod = hoverIndex === null ? undefined : periods[hoverIndex];
+  const anyLoading = providers.some((provider) => loadingProviders.has(provider));
+  const seriesClassName = (loading: boolean) =>
+    cn("transition-opacity", loading && "opacity-40 delay-150");
+  const barToY = (value: number) => valueToY(value, barScale.max, BAR_VIEW_HEIGHT, BAR_PLOT_TOP);
+  const barPaddingClass =
+    periods.length <= 10 ? "px-1.5" : periods.length <= 35 ? "px-0.5" : "px-px";
+  const tooltipProviders = bands.map((band) => band.provider);
+
+  return (
+    <div className="grid grid-cols-[3.5rem_minmax(0,1fr)] grid-rows-[12rem_auto_5rem] gap-x-2">
+      <div aria-hidden className="relative col-start-1 row-start-1">
+        {SHARE_TICKS.map((tick) => (
+          <span
+            key={tick}
+            className="absolute right-0 -translate-y-1/2 text-3xs text-muted-foreground tabular-nums"
+            style={{ top: `${(shareToY(tick) / SHARE_VIEW_HEIGHT) * 100}%` }}
+          >
+            {formatPercent(tick, 0, locale)}
+          </span>
+        ))}
+      </div>
+
+      <div aria-hidden className="relative col-start-1 row-start-3">
+        {barScale.labeled
+          ? barScale.ticks.map((tick) => (
+              <span
+                key={tick}
+                className="absolute right-0 -translate-y-1/2 text-3xs text-muted-foreground tabular-nums"
+                style={{ top: `${(barToY(tick) / BAR_VIEW_HEIGHT) * 100}%` }}
+              >
+                {tick === 0 ? "0" : format(tick)}
+              </span>
+            ))
+          : null}
+      </div>
+
+      <div
+        ref={plotRef}
+        className="relative col-start-2 row-span-3 grid grid-rows-subgrid"
+        onMouseMove={handleMove}
+        onMouseLeave={handleLeave}
+      >
+        <div className="relative row-start-1">
+          <svg
+            className="h-full w-full"
+            viewBox={`0 0 ${VIEW_WIDTH} ${SHARE_VIEW_HEIGHT}`}
+            preserveAspectRatio="none"
+            aria-hidden
+          >
+            <defs>
+              {bands.map(({ provider }) => (
+                <linearGradient
+                  key={provider}
+                  id={`${gradientPrefix}-${provider}`}
+                  x1="0"
+                  y1="0"
+                  x2="0"
+                  y2="1"
+                >
+                  <stop
+                    offset="0%"
+                    stopColor={PROVIDER_PRESENTATION[provider].color}
+                    stopOpacity={0.58}
+                  />
+                  <stop
+                    offset="100%"
+                    stopColor={PROVIDER_PRESENTATION[provider].color}
+                    stopOpacity={0.32}
+                  />
+                </linearGradient>
+              ))}
+            </defs>
+
+            {SHARE_TICKS.map((tick) => {
+              const y = shareToY(tick);
+              return (
+                <line
+                  key={tick}
+                  x1={0}
+                  x2={VIEW_WIDTH}
+                  y1={y}
+                  y2={y}
+                  stroke="currentColor"
+                  strokeWidth={1}
+                  className="text-border"
+                  vectorEffect="non-scaling-stroke"
+                />
+              );
+            })}
+
+            {bands.map(({ provider, loading, area }) =>
+              area === "" ? null : (
+                <path
+                  key={provider}
+                  d={area}
+                  className={seriesClassName(loading)}
+                  fill={`url(#${gradientPrefix}-${provider})`}
+                />
+              ),
+            )}
+            {bands.map(({ provider, loading, line }) =>
+              line === "" ? null : (
+                <path
+                  key={provider}
+                  d={line}
+                  className={seriesClassName(loading)}
+                  fill="none"
+                  stroke={PROVIDER_PRESENTATION[provider].color}
+                  strokeWidth={1.75}
+                  strokeOpacity={0.9}
+                  vectorEffect="non-scaling-stroke"
+                />
+              ),
+            )}
+            {hoverIndex === null ? null : (
+              <line
+                x1={(hoverIndex + 0.5) * slotWidth}
+                x2={(hoverIndex + 0.5) * slotWidth}
+                y1={PLOT_TOP}
+                y2={SHARE_VIEW_HEIGHT}
+                stroke="currentColor"
+                strokeWidth={1}
+                className="text-foreground/75"
+                vectorEffect="non-scaling-stroke"
+              />
+            )}
+          </svg>
+        </div>
+
+        <div
+          aria-hidden
+          className="row-start-2 flex items-end pt-2.5 pb-1 text-3xs text-muted-foreground"
+        >
+          <T>Total</T>
+        </div>
+
+        <div className="relative row-start-3">
+          <svg
+            className="pointer-events-none absolute inset-0 h-full w-full"
+            viewBox={`0 0 ${VIEW_WIDTH} ${BAR_VIEW_HEIGHT}`}
+            preserveAspectRatio="none"
+            aria-hidden
+          >
+            {barScale.ticks.map((tick) => {
+              const y = barToY(tick);
+              return (
+                <line
+                  key={tick}
+                  x1={0}
+                  x2={VIEW_WIDTH}
+                  y1={y}
+                  y2={y}
+                  stroke="currentColor"
+                  strokeWidth={1}
+                  className="text-border"
+                  vectorEffect="non-scaling-stroke"
+                />
+              );
+            })}
+          </svg>
+
+          <div
+            aria-hidden
+            className={cn(
+              "absolute inset-x-0 bottom-0 flex items-end",
+              seriesClassName(anyLoading),
+            )}
+            style={{ top: `${(BAR_PLOT_TOP / BAR_VIEW_HEIGHT) * 100}%` }}
+          >
+            {columns.map((column, index) => {
+              const heightPercent =
+                column.total <= 0 || barScale.max <= 0 ? 0 : (column.total / barScale.max) * 100;
+              const isHovered = hoverIndex === index;
+              return (
+                <div
+                  key={periods[index]}
+                  className={cn("flex h-full min-w-0 flex-1 items-end", barPaddingClass)}
+                >
+                  {column.total > 0 ? (
+                    <div
+                      className={cn(
+                        "w-full min-h-0.5 rounded-t-xs transition-colors",
+                        isHovered
+                          ? "bg-foreground/75"
+                          : hoverIndex !== null
+                            ? "bg-muted-foreground/25"
+                            : "bg-muted-foreground/45",
+                      )}
+                      style={{ height: `${heightPercent}%` }}
+                    />
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {hoverIndex === null || hoveredPeriod === undefined ? null : (
+          <UsageChartTooltip
+            tooltipRef={tooltipRef}
+            label={formatTooltipPeriod(hoveredPeriod)}
+            column={columns[hoverIndex]}
+            providers={tooltipProviders}
+            loadingProviders={loadingProviders}
+            format={format}
+            showShare
+          />
+        )}
+      </div>
     </div>
   );
 }
@@ -425,6 +525,7 @@ export function UsageProviderChart({
   hours,
   hourly,
   metric,
+  mode = "amount",
   referenceTime,
   resolution,
   timeZone,
@@ -438,15 +539,12 @@ export function UsageProviderChart({
   const byPeriod = new Map(
     totals.map((entry) => ["hourStart" in entry ? entry.hourStart : entry.day, entry]),
   );
-  const { columns, scale, paths, stepX } = buildChart(
-    periods,
-    byPeriod,
-    metric,
-    providers,
-    loadingProviders,
-  );
+  const columns = buildPeriodColumns(periods, byPeriod, metric);
+  const amountChart =
+    mode === "amount"
+      ? buildAmountChart(periods, columns, metric, providers, loadingProviders)
+      : null;
 
-  const toY = (value: number) => valueToY(value, scale.max);
   const seriesClassName = (loading: boolean) =>
     cn("transition-opacity", loading && "opacity-40 delay-150");
   const format = (value: number) =>
@@ -462,69 +560,83 @@ export function UsageProviderChart({
 
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex gap-2">
-        <div aria-hidden className="relative h-56 w-14 shrink-0">
-          {scale.labeled
-            ? scale.ticks.map((tick) => (
-                <span
-                  key={tick}
-                  className="absolute right-0 -translate-y-1/2 text-3xs text-muted-foreground tabular-nums"
-                  style={{ top: `${(toY(tick) / VIEW_HEIGHT) * 100}%` }}
-                >
-                  {tick === 0 ? "0" : format(tick)}
-                </span>
-              ))
-            : null}
-        </div>
-
-        <UsageChartPlot
+      {amountChart === null ? (
+        <UsageShareChartView
           periods={periods}
           columns={columns}
-          stepX={stepX}
+          metric={metric}
           providers={providers}
           loadingProviders={loadingProviders}
           format={format}
           formatTooltipPeriod={formatTooltipPeriod}
-        >
-          {scale.ticks.map((tick) => {
-            const y = toY(tick);
-            return (
-              <line
-                key={tick}
-                x1={0}
-                x2={VIEW_WIDTH}
-                y1={y}
-                y2={y}
-                stroke="currentColor"
-                strokeWidth={1}
-                className="text-border"
+        />
+      ) : (
+        <div className="flex gap-2">
+          <div aria-hidden className="relative h-56 w-14 shrink-0">
+            {amountChart.scale.labeled
+              ? amountChart.scale.ticks.map((tick) => (
+                  <span
+                    key={tick}
+                    className="absolute right-0 -translate-y-1/2 text-3xs text-muted-foreground tabular-nums"
+                    style={{
+                      top: `${(valueToY(tick, amountChart.scale.max) / VIEW_HEIGHT) * 100}%`,
+                    }}
+                  >
+                    {tick === 0 ? "0" : format(tick)}
+                  </span>
+                ))
+              : null}
+          </div>
+
+          <UsageChartPlot
+            periods={periods}
+            columns={columns}
+            stepX={amountChart.stepX}
+            providers={providers}
+            loadingProviders={loadingProviders}
+            format={format}
+            formatTooltipPeriod={formatTooltipPeriod}
+          >
+            {amountChart.scale.ticks.map((tick) => {
+              const y = valueToY(tick, amountChart.scale.max);
+              return (
+                <line
+                  key={tick}
+                  x1={0}
+                  x2={VIEW_WIDTH}
+                  y1={y}
+                  y2={y}
+                  stroke="currentColor"
+                  strokeWidth={1}
+                  className="text-border"
+                  vectorEffect="non-scaling-stroke"
+                />
+              );
+            })}
+
+            {amountChart.paths.map(({ provider, loading, area }) => (
+              <path
+                key={provider}
+                d={area}
+                className={seriesClassName(loading)}
+                fill={PROVIDER_PRESENTATION[provider].color}
+                fillOpacity={0.12}
+              />
+            ))}
+            {amountChart.paths.map(({ provider, loading, line }) => (
+              <path
+                key={provider}
+                d={line}
+                className={seriesClassName(loading)}
+                fill="none"
+                stroke={PROVIDER_PRESENTATION[provider].color}
+                strokeWidth={2}
                 vectorEffect="non-scaling-stroke"
               />
-            );
-          })}
-
-          {paths.map(({ provider, loading, area }) => (
-            <path
-              key={provider}
-              d={area}
-              className={seriesClassName(loading)}
-              fill={PROVIDER_PRESENTATION[provider].color}
-              fillOpacity={0.12}
-            />
-          ))}
-          {paths.map(({ provider, loading, line }) => (
-            <path
-              key={provider}
-              d={line}
-              className={seriesClassName(loading)}
-              fill="none"
-              stroke={PROVIDER_PRESENTATION[provider].color}
-              strokeWidth={2}
-              vectorEffect="non-scaling-stroke"
-            />
-          ))}
-        </UsageChartPlot>
-      </div>
+            ))}
+          </UsageChartPlot>
+        </div>
+      )}
 
       <div
         aria-hidden
@@ -548,13 +660,21 @@ export function UsageProviderChart({
       <div className="sr-only">
         <table>
           <caption>
-            {resolution === "hour"
-              ? metric === "tokens"
-                ? gt`Hourly processed tokens by provider`
-                : gt`Hourly cost by provider`
-              : metric === "tokens"
-                ? gt`Daily processed tokens by provider`
-                : gt`Daily cost by provider`}
+            {mode === "share"
+              ? resolution === "hour"
+                ? metric === "tokens"
+                  ? gt`Hourly processed tokens share by provider`
+                  : gt`Hourly cost share by provider`
+                : metric === "tokens"
+                  ? gt`Daily processed tokens share by provider`
+                  : gt`Daily cost share by provider`
+              : resolution === "hour"
+                ? metric === "tokens"
+                  ? gt`Hourly processed tokens by provider`
+                  : gt`Hourly cost by provider`
+                : metric === "tokens"
+                  ? gt`Daily processed tokens by provider`
+                  : gt`Daily cost by provider`}
           </caption>
           <thead>
             <tr>
@@ -564,7 +684,7 @@ export function UsageProviderChart({
                   {PROVIDER_PRESENTATION[provider].label}
                 </th>
               ))}
-              {providers.length > 1 ? (
+              {providers.length > 1 || mode === "share" ? (
                 <th scope="col">
                   <T>Total</T>
                 </th>
@@ -574,15 +694,22 @@ export function UsageProviderChart({
           <tbody>
             {periods.map((period, index) => {
               const column = columns[index];
+              const total = column?.total ?? 0;
               return (
                 <tr key={period}>
                   <th scope="row">{formatTooltipPeriod(period)}</th>
-                  {providers.map((provider) => (
-                    <td key={provider}>
-                      {format(column?.bands.find((band) => band.provider === provider)?.value ?? 0)}
-                    </td>
-                  ))}
-                  {providers.length > 1 ? <td>{format(column?.total ?? 0)}</td> : null}
+                  {providers.map((provider) => {
+                    const value =
+                      column?.bands.find((band) => band.provider === provider)?.value ?? 0;
+                    return (
+                      <td key={provider}>
+                        {mode === "share"
+                          ? `${formatPercent(total > 0 ? value / total : 0, undefined, locale)} (${format(value)})`
+                          : format(value)}
+                      </td>
+                    );
+                  })}
+                  {providers.length > 1 || mode === "share" ? <td>{format(total)}</td> : null}
                 </tr>
               );
             })}

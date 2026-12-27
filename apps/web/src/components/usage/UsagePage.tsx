@@ -93,7 +93,7 @@ import type { UsageAccessPrompt } from "@t3tools/client-runtime/state/usage-acce
 import { UsageAccessQuestion } from "./UsageAccessDialog";
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
-import { UsageProviderChart } from "./UsageProviderChart";
+import { UsageProviderChart, type UsageChartMode } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
 import { UsageShareBar } from "./UsageShareBar";
 import {
@@ -587,6 +587,8 @@ export function UsagePage() {
                 hours={hours}
                 showingKept={showingKept}
                 metric={metric === "tokens" ? "tokens" : "cost"}
+                chartMode={preferences.chartMode ?? "amount"}
+                onChartModeChange={(chartMode) => updatePreferences({ chartMode })}
                 selectedEnvironments={selectedEnvironments}
                 hiddenProviders={hiddenProviders}
                 refreshingUsage={refreshingUsage}
@@ -635,6 +637,8 @@ function UsageOverview({
   hours,
   showingKept,
   metric,
+  chartMode,
+  onChartModeChange,
   selectedEnvironments,
   hiddenProviders,
   refreshingUsage,
@@ -648,6 +652,8 @@ function UsageOverview({
   readonly hours: readonly string[];
   readonly showingKept: boolean;
   readonly metric: "tokens" | "cost";
+  readonly chartMode: UsageChartMode;
+  readonly onChartModeChange: (mode: UsageChartMode) => void;
   readonly selectedEnvironments: readonly EnvironmentUsageStatus[];
   readonly hiddenProviders: ReadonlySet<UsageProviderKind>;
   readonly refreshingUsage: boolean;
@@ -831,15 +837,33 @@ function UsageOverview({
         </div>
 
         <div className="flex min-w-0 flex-col gap-3">
-          <h2 className="text-sm font-medium text-foreground">
-            {shownHourly
-              ? metric === "tokens"
-                ? gt`Hourly processed tokens`
-                : gt`Hourly cost`
-              : metric === "tokens"
-                ? gt`Daily processed tokens`
-                : gt`Daily cost`}
-          </h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-sm font-medium text-foreground">
+              {shownHourly
+                ? metric === "tokens"
+                  ? gt`Hourly processed tokens`
+                  : gt`Hourly cost`
+                : metric === "tokens"
+                  ? gt`Daily processed tokens`
+                  : gt`Daily cost`}
+            </h2>
+            <ToggleGroup
+              aria-label={gt`Chart display mode`}
+              variant="segmented"
+              value={[chartMode]}
+              onValueChange={(next) => {
+                const value = next[0];
+                if (value === "amount" || value === "share") onChartModeChange(value);
+              }}
+            >
+              <Toggle value="amount">
+                {gt({ context: "usage chart mode, absolute values" })`Amount`}
+              </Toggle>
+              <Toggle value="share">
+                {gt({ context: "usage chart mode, percentage share" })`Share`}
+              </Toggle>
+            </ToggleGroup>
+          </div>
           <UsageProviderChart
             providers={activeProviders}
             loadingProviders={chartLoadingProviders}
@@ -848,6 +872,7 @@ function UsageOverview({
             hours={hours}
             hourly={merged.hourly}
             metric={metric}
+            mode={chartMode}
             referenceTime={shownWindow.untilTime}
             resolution={shownHourly ? "hour" : "day"}
             timeZone={shownWindow.timeZone}
