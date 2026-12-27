@@ -416,10 +416,8 @@ function SegmentTriggers({
   const timeLeft = paceRemainingPercent(window, now);
   const pacePercent = timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed);
   const [segmentRef, paceMark] = usePaceMark(pacePercent);
-  const fullHeightMarker = !showAccountName && pacePercent !== null;
   const m = useMessages();
   const resetsIn = formatResetsIn(window, now, m);
-  const refillIn = formatResetsIn(window, now, m, "refill");
   const credits = account.limits.resetCredits?.availableCount ?? 0;
   const gt = useGT();
   const name =
@@ -442,11 +440,16 @@ function SegmentTriggers({
   ]
     .filter(Boolean)
     .join(", ");
-  const showRefillHatch = remaining < 100 && Boolean(reset) && refillPercent > 0;
+  const showRefillHatch =
+    remaining < 100 &&
+    Boolean(reset) &&
+    refillPercent > 0 &&
+    (!showUsed || refillPercent < displayed);
   const hatchWidth = Math.min(100 - remaining, refillPercent);
   // A bare 45° gradient repeats every 5√2px, so some stripes rasterize thinner; a whole-pixel tile doesn't.
+  const hatchColor = showUsed ? "var(--background)" : color;
   const hatchPattern = {
-    backgroundImage: `repeating-linear-gradient(135deg, transparent 0 1px, ${color} 1px 2px, transparent 2px 50%)`,
+    backgroundImage: `repeating-linear-gradient(135deg, transparent 0 1px, ${hatchColor} 1px 2px, transparent 2px 50%)`,
     backgroundSize: "7px 7px",
   };
   return (
@@ -461,111 +464,54 @@ function SegmentTriggers({
             type="button"
             style={{ gridColumn: index, gridRow: 1 }}
             aria-label={segmentLabel}
-            className="relative h-5 min-w-0 cursor-pointer rounded-md bg-muted text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[popup-open]:ring-1 data-[popup-open]:ring-inset data-[popup-open]:ring-border @2xl/pool:h-8"
+            className="relative h-3.5 min-w-0 cursor-pointer rounded-full text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[popup-open]:ring-1 data-[popup-open]:ring-inset data-[popup-open]:ring-border"
           />
         }
       >
-        <div aria-hidden className="absolute inset-0 overflow-hidden rounded-md">
-          <div
-            aria-hidden
-            className="absolute inset-y-0 left-0 overflow-hidden rounded-md"
-            style={{ width: `${displayed}%` }}
-          >
-            <div className="absolute inset-0 opacity-35" style={{ backgroundColor: color }} />
-            {showUsed && showRefillHatch && displayed > 0 ? (
+        <div aria-hidden className="absolute inset-0" style={paceMark?.gap}>
+          <div className="absolute inset-x-0 inset-y-1 overflow-hidden rounded-full bg-muted">
+            {displayed > 0 ? (
               <div
                 aria-hidden
-                className="absolute inset-y-0 right-0 opacity-20"
+                className="absolute inset-y-0 left-0 overflow-hidden rounded-full"
+                style={{ width: `${displayed}%` }}
+              >
+                <div className="absolute inset-0 opacity-90" style={{ backgroundColor: color }} />
+                {showUsed && showRefillHatch ? (
+                  <div
+                    aria-hidden
+                    className="absolute inset-y-0 right-0 opacity-35"
+                    style={{
+                      width: `${(hatchWidth / displayed) * 100}%`,
+                      ...hatchPattern,
+                    }}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+            {!showUsed && showRefillHatch ? (
+              <div
+                aria-hidden
+                className="absolute inset-y-0 right-0 opacity-40"
                 style={{
-                  width: `${(hatchWidth / displayed) * 100}%`,
+                  width: `${hatchWidth}%`,
                   ...hatchPattern,
                 }}
               />
             ) : null}
           </div>
-          {!showUsed && showRefillHatch ? (
-            <div
-              aria-hidden
-              className="absolute inset-y-0 right-0 opacity-20"
-              style={{
-                width: `${hatchWidth}%`,
-                ...hatchPattern,
-              }}
-            />
-          ) : null}
-          {paceMark ? (
-            <span
-              className="absolute inset-y-0 flex w-1.5 -translate-x-1/2 flex-col justify-between"
-              style={paceMark.tick}
-            >
-              {/* Keep the middle clear when the bar carries an account name or a segment number. */}
-              <span
-                className={cn(
-                  "flex h-1 justify-center rounded-b-xs bg-background pb-px @2xl/pool:h-1.5 @2xl/pool:py-px",
-                  fullHeightMarker && "@2xl/pool:h-full @2xl/pool:rounded-none @2xl/pool:py-0.5",
-                )}
-              >
-                <span className="w-0.5 rounded-full bg-foreground" />
-              </span>
-              <span
-                className={cn(
-                  "flex h-1 justify-center rounded-t-xs bg-background pt-px @2xl/pool:h-1.5 @2xl/pool:py-px",
-                  fullHeightMarker && "@2xl/pool:hidden",
-                )}
-              >
-                <span className="w-0.5 rounded-full bg-foreground" />
-              </span>
-            </span>
-          ) : null}
         </div>
-        <span
-          aria-hidden
-          className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-md text-3xs leading-none font-semibold text-foreground/80 tabular-nums @2xl/pool:hidden"
-        >
-          {index}
-        </span>
-        <div className="relative hidden h-full min-w-0 items-center gap-1.5 overflow-hidden rounded-md px-2 text-xs @2xl/pool:flex">
-          {showAccountName ? (
-            <AccountName
-              account={account}
-              className="min-w-0 truncate font-medium text-foreground"
-            />
-          ) : null}
-          {/* A single-account bar repeats the headline percentage. */}
-          {showAccountName ? (
-            <span className="shrink-0 font-semibold text-foreground tabular-nums">
-              {usageLimitDisplayPercent(remaining, showUsed)}%
-            </span>
-          ) : null}
-          {resetsIn || credits ? (
-            <span
-              className={cn(
-                "flex min-w-0 items-center gap-1.5 overflow-hidden rounded-sm bg-background/85 px-1.5 py-0.5 text-2xs whitespace-nowrap text-foreground tabular-nums",
-                // The marker uses physical left even in RTL. Keep the badge in the opposite half.
-                fullHeightMarker
-                  ? ["max-w-[calc(50%-0.5rem)]", pacePercent > 50 ? "mr-auto" : "ml-auto"]
-                  : "ms-auto",
-              )}
-            >
-              {refillIn ?? ""}
-              {credits ? (
-                <>
-                  {resetsIn ? (
-                    <span aria-hidden className="text-muted-foreground">
-                      ·
-                    </span>
-                  ) : null}
-                  <span aria-hidden className="inline-flex items-center gap-0.5 font-semibold">
-                    <TicketIcon className="size-3" aria-hidden />
-                    {credits}
-                  </span>
-                </>
-              ) : null}
-            </span>
-          ) : null}
-        </div>
+        {paceMark ? (
+          <span
+            aria-hidden
+            className="absolute inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
+            style={paceMark.tick}
+          />
+        ) : null}
       </PopoverTrigger>
-      <LegendRow payload={payload} color={color} now={now} index={index} />
+      {showAccountName ? (
+        <LegendRow payload={payload} color={color} now={now} index={index} />
+      ) : null}
     </>
   );
 }
@@ -595,7 +541,7 @@ function LegendRow({
       payload={payload}
       style={{ gridColumn: "1 / -1", gridRow: index + 1 }}
       render={<Button variant="ghost" size="compact" />}
-      className="min-w-0 @2xl/pool:hidden"
+      className="min-w-0"
     >
       <span className="relative inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-3xs leading-none font-semibold text-foreground/80 tabular-nums">
         <span
@@ -650,9 +596,9 @@ function PoolBar({
   const restores = new Map(pool.resets.map((reset) => [reset.member.account.key, reset]));
   const gt = useGT();
   return (
-    <div className="@container/pool min-w-0">
+    <div className="min-w-0">
       <div
-        className="grid gap-x-1 gap-y-1"
+        className="grid gap-x-1.5 gap-y-1"
         style={{ gridTemplateColumns: `repeat(${pool.columns.length}, minmax(0, 1fr))` }}
       >
         {pool.columns.map((member, position) =>
@@ -672,12 +618,8 @@ function PoolBar({
             <div
               key={member.account.key}
               style={{ gridColumn: position + 1, gridRow: 1 }}
-              className="flex h-5 min-w-0 items-center justify-center gap-1.5 overflow-hidden rounded-md border border-dashed border-border text-3xs whitespace-nowrap text-muted-foreground @2xl/pool:h-8 @2xl/pool:justify-start @2xl/pool:px-2 @2xl/pool:text-xs"
+              className="flex h-3.5 min-w-0 items-center justify-center overflow-hidden rounded-full border border-dashed border-border px-1.5 text-3xs whitespace-nowrap text-muted-foreground"
             >
-              <AccountName
-                account={member.account}
-                className="hidden min-w-0 truncate @2xl/pool:inline-flex"
-              />
               {gt`$0 cap`}
             </div>
           ) : null,
@@ -701,19 +643,25 @@ function PoolWindowCard({
   readonly description?: string | undefined;
 }) {
   const showUsed = USAGE_LIMITS_SHOW_USED;
+  const gt = useGT();
   const m = useMessages();
+  const single = pool.columns.length === 1 ? pool.members[0] : undefined;
+  const singleResetsIn = single ? formatResetsIn(single.window, now, m) : null;
+  const singleCredits = single?.account.limits.resetCredits?.availableCount ?? 0;
   const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
   return (
-    <div className="grid items-center gap-x-6 gap-y-3 rounded-lg border border-border/60 p-4 md:grid-cols-[11rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
+    <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-border/60 px-3.5 py-3">
+      <div className="flex items-center justify-between gap-3">
         {label !== null ? (
-          <span className="text-sm font-medium text-foreground">{label ?? pool.label}</span>
+          <span className="min-w-0 truncate text-xs font-medium text-foreground">
+            {label ?? pool.label}
+          </span>
         ) : null}
-        <span className="flex items-baseline gap-2">
-          <span className="text-3xl font-semibold text-foreground tabular-nums">
+        <span className="flex shrink-0 items-baseline gap-1.5 tabular-nums">
+          <span className="text-base font-semibold text-foreground">
             {usageLimitDisplayPercent(pool.remainingPercent, showUsed)}%
           </span>
-          <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
             <span>
               {showUsed ? (
                 <T context="consumed usage percentage">used</T>
@@ -724,21 +672,39 @@ function PoolWindowCard({
             {pool.pace ? <PaceIcon pace={pool.pace} /> : null}
           </span>
         </span>
-        {nextRefill && pool.columns.length > 1 ? (
-          <span className="text-xs text-muted-foreground tabular-nums">
-            <T context="usage limit refill">
-              <span className="font-medium text-foreground">
-                ↻ +<Var>{nextRefill.restoresPercent}</Var>%
-              </span>{" "}
-              in <Var>{formatDuration(nextRefill.at - now, m)}</Var>
-            </T>
-          </span>
-        ) : null}
       </div>
       <PoolBar pool={pool} color={color} now={now} />
-      {description ? (
-        <p className="text-xs text-muted-foreground md:col-span-2">{description}</p>
+      {single && (singleResetsIn || singleCredits > 0) ? (
+        <div className="flex items-center justify-between gap-2 text-2xs text-muted-foreground tabular-nums">
+          <span>{singleResetsIn ?? ""}</span>
+          {singleCredits > 0 ? (
+            <span className="inline-flex items-center gap-1 font-medium text-foreground">
+              <TicketIcon className="size-3" aria-hidden />
+              <span aria-hidden>{singleCredits}</span>
+              <span className="sr-only">
+                {gt`${plural(
+                  { count: singleCredits },
+                  {
+                    one: part`${{ count: singleCredits }} reset credit banked`,
+                    other: part`${{ count: singleCredits }} reset credits banked`,
+                  },
+                )}`}
+              </span>
+            </span>
+          ) : null}
+        </div>
       ) : null}
+      {nextRefill && pool.columns.length > 1 ? (
+        <span className="text-2xs text-muted-foreground tabular-nums">
+          <T context="usage limit refill">
+            <span className="font-medium text-foreground">
+              ↻ +<Var>{nextRefill.restoresPercent}</Var>%
+            </span>{" "}
+            in <Var>{formatDuration(nextRefill.at - now, m)}</Var>
+          </T>
+        </span>
+      ) : null}
+      {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
     </div>
   );
 }
@@ -815,7 +781,7 @@ function PoolSection({
   const windows = displayLimitWindows(pool);
   const m = useMessages();
   return (
-    <section className="flex flex-col gap-3">
+    <section className="flex flex-col gap-2.5">
       <div className="flex items-center gap-1">
         <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
           <ProviderInstanceIcon
@@ -831,20 +797,22 @@ function PoolSection({
           <ExternalUsageInfo key={`${link.driver}:${link.url}`} link={link} />
         ))}
       </div>
-      {windows.map((window) => {
-        const details =
-          pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
-        return (
-          <PoolWindowCard
-            key={`${window.kind}:${window.id}`}
-            pool={window}
-            color={color}
-            now={now}
-            label={details?.label}
-            description={details?.description}
-          />
-        );
-      })}
+      <div className="grid gap-3 md:grid-cols-2">
+        {windows.map((window) => {
+          const details =
+            pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
+          return (
+            <PoolWindowCard
+              key={`${window.kind}:${window.id}`}
+              pool={window}
+              color={color}
+              now={now}
+              label={details?.label}
+              description={details?.description}
+            />
+          );
+        })}
+      </div>
     </section>
   );
 }
@@ -869,7 +837,7 @@ export function UsageLimitsPooled({
     (link) => !pools.some((pool) => pool.driver === link.driver),
   );
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
       {pools.length === 0 &&
       notices.length === 0 &&
       externalLinks.length === 0 &&
