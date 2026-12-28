@@ -159,7 +159,7 @@ import {
   threadCanSteer,
   threadSupportsProviderHandoff,
 } from "@t3tools/client-runtime/state/thread-workflows";
-import { resolvePendingHandoff } from "@t3tools/client-runtime/handoff";
+import { canContinueConversation, resolvePendingHandoff } from "@t3tools/client-runtime/handoff";
 import { HandoffRow, PendingMergeBackRow } from "./chat/V2LifecycleRow";
 import {
   codexFeedbackMessage,
@@ -1851,12 +1851,6 @@ export default function ChatView(props: ChatViewProps) {
     activeThreadLiveTokenUsage,
     activeProviderThread,
   );
-  const threadUsage = {
-    providerInstanceId: activeProviderInstanceId,
-    model: activeUsageModel,
-    sources: serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,
-    contextWindow: activeContextWindow,
-  };
   const shellBackgroundTasks = shellPendingBackgroundTasks(serverThreadShell);
   const projectedBackgroundTasks = useThreadStructureValue(
     shellBackgroundTasks === null ? routeThreadDetailRef : null,
@@ -3083,6 +3077,23 @@ export default function ChatView(props: ChatViewProps) {
       entry.enabled &&
       entry.isAvailable,
   );
+  // The active provider thread stays the previous provider's until the new one's run starts, which
+  // is after the pending handoff is committed.
+  const contextWindowIsSelectedProviders =
+    activeProviderThread === undefined ||
+    !pendingHandoffSelectionUsable ||
+    pendingHandoffSelection == null ||
+    canContinueConversation(
+      activeProviderThread.providerInstanceId,
+      pendingHandoffSelection.instanceId,
+      providerStatuses,
+    );
+  const threadUsage = {
+    providerInstanceId: activeProviderInstanceId,
+    model: activeUsageModel,
+    sources: serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,
+    contextWindow: contextWindowIsSelectedProviders ? activeContextWindow : null,
+  };
   const pendingHandoff = usePendingHandoffRow(
     environmentId,
     providerEnvironmentId,
