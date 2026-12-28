@@ -7,8 +7,8 @@ export const VIEW_WIDTH = 960;
 export const VIEW_HEIGHT = 260;
 export const SHARE_VIEW_HEIGHT = 220;
 export const BAR_VIEW_HEIGHT = 80;
-export const TICK_COUNT = 4;
-export const BAR_TICK_COUNT = 2;
+const TICK_COUNT = 4;
+const BAR_TICK_COUNT = 2;
 export const PLOT_TOP = 8;
 export const BAR_PLOT_TOP = 6;
 export const SHARE_TICKS = [0, 0.25, 0.5, 0.75, 1] as const;
@@ -115,7 +115,7 @@ function monotoneTangents(points: readonly Point[]): readonly number[] {
   return tangents;
 }
 
-export function smoothCurve(points: readonly Point[]): readonly CurveSegment[] {
+function smoothCurve(points: readonly Point[]): readonly CurveSegment[] {
   if (points.length < 2) return [];
   const tangents = monotoneTangents(points);
   const segments: CurveSegment[] = [];
@@ -135,7 +135,7 @@ export function smoothCurve(points: readonly Point[]): readonly CurveSegment[] {
   return segments;
 }
 
-export function curvePath(segments: readonly CurveSegment[]): string {
+function curvePath(segments: readonly CurveSegment[]): string {
   const first = segments[0];
   if (first === undefined) return "";
   let path = `M${first.from.x.toFixed(2)},${first.from.y.toFixed(2)}`;
@@ -149,7 +149,7 @@ function areaPath(line: string) {
   return line === "" ? "" : `${line} L${VIEW_WIDTH},${VIEW_HEIGHT} L0,${VIEW_HEIGHT} Z`;
 }
 
-export function niceScale(
+function niceScale(
   peak: number,
   count: number,
   minStep: number,
