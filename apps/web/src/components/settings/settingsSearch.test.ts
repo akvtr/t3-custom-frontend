@@ -94,6 +94,9 @@ describe("searchSettings", () => {
       expect.arrayContaining(["unpin-confirmation", "terminal-close-confirmation"]),
     );
     expect(ids("display")).toEqual(expect.arrayContaining(["language", "time-format"]));
+    expect(ids("updates")).toEqual(
+      expect.arrayContaining(["provider-update-checks", "continue-threads-after-server-update"]),
+    );
     expect(ids("opening threads")).toEqual(["open-threads-at-last-user-message"]);
     expect(ids("checkouts")).toContain("project-overview");
   });
