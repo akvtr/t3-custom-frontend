@@ -1,7 +1,7 @@
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { type ReactNode, useLayoutEffect } from "react";
+import type { ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import {
   animateSidebarLayoutChanges,
@@ -14,20 +14,13 @@ function SortableSidebarMarker(props: {
   marker: SidebarListMarker;
   className?: string;
   children?: ReactNode;
-  revealOverflow?: boolean;
   "data-testid"?: string;
 }) {
-  const { node, setNodeRef, transform, transition } = useSortable({
+  const { setNodeRef, transform, transition } = useSortable({
     id: sidebarMarkerId(props.marker),
     disabled: SIDEBAR_SORTABLE_DRAG_DISABLED,
     animateLayoutChanges: animateSidebarLayoutChanges,
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the projected drop box inside the scroll viewport as drag transforms move it
-  useLayoutEffect(() => {
-    if (props.revealOverflow && transform?.y !== undefined) {
-      node.current?.firstElementChild?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    }
-  }, [node, props.revealOverflow, transform?.y]);
   return (
     <li
       ref={setNodeRef}
@@ -46,20 +39,15 @@ function SortableSidebarMarker(props: {
 }
 
 export function SidebarSectionPlaceholder(props: {
-  marker: "active-placeholder" | "settled-placeholder";
   label: string;
   showHint: boolean;
   isDropTarget: boolean;
 }) {
   return (
     <SortableSidebarMarker
-      marker={props.marker}
-      data-testid={`sidebar-${props.marker}`}
+      marker="active-placeholder"
+      data-testid="sidebar-active-placeholder"
       className="relative mx-0.5 -mb-px h-0"
-      // Revealing on every drag scrolls the list out from under the pointer.
-      revealOverflow={
-        props.marker === "settled-placeholder" && props.showHint && props.isDropTarget
-      }
     >
       {props.showHint ? (
         <div
@@ -111,20 +99,13 @@ export function SidebarDragBoundary(props: {
 }
 
 export function SidebarSectionHeader(props: {
-  marker: "working-header" | "snoozed-header" | "settled-header";
+  marker: "working-header" | "snoozed-header";
   label: string;
   /** A muted trailing count. */
   count: number;
-  dragging?: boolean;
-  isDropTarget?: boolean;
   toggle: { expanded: boolean; onToggle: () => void };
 }) {
-  const shelf =
-    props.marker === "working-header"
-      ? "working"
-      : props.marker === "snoozed-header"
-        ? "snoozed"
-        : "settled";
+  const shelf = props.marker === "working-header" ? "working" : "snoozed";
   return (
     <SortableSidebarMarker
       marker={props.marker}
@@ -135,7 +116,7 @@ export function SidebarSectionHeader(props: {
         data-sidebar-row={props.count > 0 ? `shelf:${shelf}` : undefined}
         onClick={props.count > 0 ? props.toggle.onToggle : undefined}
         expanded={props.count > 0 ? props.toggle.expanded : undefined}
-        tone={props.isDropTarget ? "accent" : props.dragging ? "emphasized" : "muted"}
+        tone="muted"
         data-testid={props.count > 0 ? `sidebar-${shelf}-shelf-toggle` : undefined}
         accessory={<span className="font-normal tabular-nums">{props.count}</span>}
       >

@@ -159,8 +159,9 @@ export function createSidebarCollisionDetection(
       const firstActive = divider + (source.section === "pinned" ? 0 : 1);
       const from = section === "pinned" ? 0 : firstActive;
       const fromShelf = source.section === "settled" || source.section === "snoozed";
-      const to = section === "pinned" ? firstActive : shelf + (fromShelf ? 1 : 0);
-      if (section === "pinned" || (shelfTop !== undefined && pointer.y < shelfTop)) {
+      const activeEnd = shelf < 0 ? items.length : shelf + (fromShelf ? 1 : 0);
+      const to = section === "pinned" ? firstActive : activeEnd;
+      if (section === "pinned" || shelf < 0 || (shelfTop !== undefined && pointer.y < shelfTop)) {
         const y = collisionRect.top + collisionRect.height / 2;
         let distance = Infinity;
         for (let i = from; i < to; i++) {
@@ -194,8 +195,8 @@ export function createSidebarCollisionDetection(
 export function createSidebarSortingStrategy(input: {
   items: readonly SidebarListItem[];
   enabled?: boolean;
-  settledOrder: readonly string[];
-  settledExpanded: boolean;
+  settledOrder?: readonly string[];
+  settledExpanded?: boolean;
   settledVisibleCount?: number;
   routeThreadKey?: string | null;
   snoozedThreadCount?: number;
@@ -205,7 +206,7 @@ export function createSidebarSortingStrategy(input: {
   fallbackCardHeight: number;
 }): SortingStrategy {
   if (input.enabled === false) return () => stationary;
-  const { items } = input;
+  const { items, settledOrder: inputSettledOrder = [] } = input;
   const indices = new Map(items.map((item, index) => [sidebarListItemId(item), index]));
   let previous: Pick<Layout, "rects" | "activeIndex" | "overIndex"> | undefined;
   let transforms: ReturnType<SortingStrategy>[] = [];
@@ -272,7 +273,7 @@ export function createSidebarSortingStrategy(input: {
     cardHeight ??= input.fallbackCardHeight * scale;
     slimHeight ??= 36 * scale;
     const group = groups[target.section];
-    const order = target.section === "settled" ? input.settledOrder : target.rows;
+    const order = target.section === "settled" ? inputSettledOrder : target.rows;
     const ranks = new Map(order.map((key, index) => [key, index]));
     const rank = ranks.get(active.key) ?? Number.POSITIVE_INFINITY;
     // The settled order has no headings. There, a thread that sorts first in a group goes above it.
@@ -291,7 +292,7 @@ export function createSidebarSortingStrategy(input: {
       ),
     );
     const settledOrder = (
-      input.settledOrder.length > 0 ? input.settledOrder : groups.settled.map((item) => item.key)
+      inputSettledOrder.length > 0 ? inputSettledOrder : groups.settled.map((item) => item.key)
     ).filter((key) => key !== active.key || target.section === "settled");
     const visible = input.settledExpanded
       ? settledOrder.slice(0, input.settledVisibleCount ?? settledOrder.length)
@@ -326,8 +327,10 @@ export function createSidebarSortingStrategy(input: {
       marker("snoozed-header");
       projected.push(...groups.snoozed);
     }
-    marker("settled-header");
-    section("settled");
+    if (items.some((item) => item.kind === "marker" && item.marker === "settled-header")) {
+      marker("settled-header");
+      section("settled");
+    }
     const heights = projected.map((item) => {
       const index = indices.get(sidebarListItemId(item));
       const rect = index === undefined ? undefined : rects[index];

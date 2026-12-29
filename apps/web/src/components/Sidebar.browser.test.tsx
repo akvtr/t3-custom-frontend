@@ -925,23 +925,24 @@ describe("sidebar thread click", () => {
   });
 });
 
+const SETTLED_ONLY_KEY = "t3code:sidebar:settled-only";
+
+/** Opens the sidebar in the Settled view, or in Active, and restores the saved choice after. */
+function useThreadView(view: "active" | "settled") {
+  const previous = window.localStorage.getItem(SETTLED_ONLY_KEY);
+  window.localStorage.setItem(SETTLED_ONLY_KEY, String(view === "settled"));
+  return {
+    [Symbol.dispose]: () =>
+      previous === null
+        ? window.localStorage.removeItem(SETTLED_ONLY_KEY)
+        : window.localStorage.setItem(SETTLED_ONLY_KEY, previous),
+  };
+}
+
 describe("sidebar settled pagination", () => {
-  // Settled opens the shelf by itself and must leave All's saved closed shelf alone.
-  it.each(["All", "Settled"])("retries a failed page once in the %s view", async (view) => {
+  it("lists settled threads only in the Settled view and retries a failed page once", async () => {
     using stack = new DisposableStack();
-    for (const [key, value] of [
-      ["t3code:sidebar:settled-only", null],
-      ["t3code:sidebar:settled-expanded", "false"],
-    ] as const) {
-      const previous = window.localStorage.getItem(key);
-      stack.defer(() =>
-        previous === null
-          ? window.localStorage.removeItem(key)
-          : window.localStorage.setItem(key, previous),
-      );
-      if (value === null) window.localStorage.removeItem(key);
-      else window.localStorage.setItem(key, value);
-    }
+    stack.use(useThreadView("active"));
     stack.defer(() => useThreadSelectionStore.getState().clearSelection());
     // Threads below `loaded` are listed; a page past them fails while `failing` is set.
     let loaded = 0;
@@ -983,25 +984,20 @@ describe("sidebar settled pagination", () => {
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
       </SidebarProvider>,
     );
-    const shelf = () =>
-      screen.container.querySelector<HTMLElement>('[data-sidebar-row="shelf:settled"]');
     const viewToggle = (name: string) =>
       screen.getByRole("group", { name: "Thread status" }).getByRole("button", { name });
     const activeRow = screen.getByText(activeThread.title).first();
     await expect.element(activeRow).toBeVisible();
-    if (view === "Settled") {
-      useThreadSelectionStore
-        .getState()
-        .toggleThread(scopedThreadKey(scopeThreadRef(activeThread.environmentId, activeThread.id)));
-      await userEvent.click(viewToggle("Settled"));
-      await expect.element(activeRow).not.toBeInTheDocument();
-      expect(useThreadSelectionStore.getState().selectedThreadKeys.size).toBe(0);
-      expect(shelf()).toBeNull();
-    } else {
-      await act(() => shelf()!.click());
-    }
     const settledRows = () =>
       screen.container.querySelectorAll('[data-sidebar-section="settled"]').length;
+    expect(settledRows()).toBe(0);
+    expect(screen.container.querySelector('[data-sidebar-row="settled:more"]')).toBeNull();
+    useThreadSelectionStore
+      .getState()
+      .toggleThread(scopedThreadKey(scopeThreadRef(activeThread.environmentId, activeThread.id)));
+    await userEvent.click(viewToggle("Settled"));
+    await expect.element(activeRow).not.toBeInTheDocument();
+    expect(useThreadSelectionStore.getState().selectedThreadKeys.size).toBe(0);
     const retryButton = screen.getByRole("button", {
       name: "Could not load older threads. Retry",
       exact: true,
@@ -1019,18 +1015,17 @@ describe("sidebar settled pagination", () => {
     await expect.element(moreButton).toBeInTheDocument();
     expect(settledRows()).toBe(35);
 
-    if (view === "All") return;
     // Pressing the current choice again keeps it.
     await userEvent.click(viewToggle("Settled"));
     await expect.element(viewToggle("Settled")).toHaveAttribute("aria-pressed", "true");
-    await userEvent.click(viewToggle("All"));
+    await userEvent.click(viewToggle("Active"));
     await expect.element(activeRow).toBeVisible();
-    expect(shelf()?.getAttribute("aria-expanded")).toBe("false");
     expect(settledRows()).toBe(0);
   });
 
   // regression: #55393 one offline environment's failed page blocked revealing rows other environments already loaded
   it("reveals loaded rows while another environment's page has failed", async () => {
+    using _view = useThreadView("settled");
     const originalShelf = vi.mocked(shelfHooks.useOlderSettledShelf).getMockImplementation()!;
     using _shelf = vi.spyOn(shelfHooks, "useOlderSettledShelf").mockImplementation((input) => ({
       ...originalShelf(input),
@@ -1059,14 +1054,9 @@ describe("sidebar settled pagination", () => {
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
       </SidebarProvider>,
     );
-    const shelf = screen.container.querySelector<HTMLElement>(
-      '[data-sidebar-row="shelf:settled"]',
-    )!;
-    if (shelf.getAttribute("aria-expanded") === "false") await act(() => shelf.click());
     const settledRows = () =>
-      screen.container.querySelectorAll(
-        '[data-sidebar-parent="shelf:settled"][data-sidebar-row]:not([data-sidebar-row="settled:more"])',
-      ).length;
+      screen.container.querySelectorAll('[data-sidebar-section="settled"] [data-sidebar-row]')
+        .length;
     const more = () =>
       screen.container.querySelector<HTMLButtonElement>('[data-sidebar-row="settled:more"]')!;
     await expect.poll(() => more()).not.toBeNull();
@@ -1081,6 +1071,7 @@ describe("sidebar settled pagination", () => {
 describe("sidebar settled placement", () => {
   // regression: #57384 a settled thread showed in Active while its environment's config was missing
   it("keeps a settled thread in Settled while its environment's config has not loaded", async () => {
+    using _view = useThreadView("settled");
     const activeProject = project("active");
     vi.mocked(useProjects).mockReturnValue([activeProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue([
@@ -1099,23 +1090,19 @@ describe("sidebar settled placement", () => {
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
       </SidebarProvider>,
     );
-    const shelf = () =>
-      screen.container.querySelector<HTMLElement>('[data-sidebar-row="shelf:settled"]');
-    await expect.poll(shelf).not.toBeNull();
-    if (shelf()!.getAttribute("aria-expanded") === "false") await act(() => shelf()!.click());
 
     await expect
       .poll(
         () =>
-          screen.container.querySelectorAll(
-            '[data-sidebar-parent="shelf:settled"][data-sidebar-row]:not([data-sidebar-row="settled:more"])',
-          ).length,
+          screen.container.querySelectorAll('[data-sidebar-section="settled"] [data-sidebar-row]')
+            .length,
       )
       .toBe(1);
   });
 
   // regression: #61399 Settled rows drew the project icon after the layout hid it
   it("hides the project icon on a settled row when the layout hides it", async () => {
+    using _view = useThreadView("settled");
     const previousSettings = getClientSettings();
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,
@@ -1141,13 +1128,9 @@ describe("sidebar settled placement", () => {
     await using _restore = {
       [Symbol.asyncDispose]: async () => __setClientSettingsForTests(previousSettings),
     };
-    const shelf = () =>
-      screen.container.querySelector<HTMLElement>('[data-sidebar-row="shelf:settled"]');
-    await expect.poll(shelf).not.toBeNull();
-    if (shelf()!.getAttribute("aria-expanded") === "false") await act(() => shelf()!.click());
     const settledRow = () =>
       screen.container.querySelector<HTMLElement>(
-        '[data-sidebar-parent="shelf:settled"][data-sidebar-row]:not([data-sidebar-row="settled:more"])',
+        '[data-sidebar-section="settled"] [data-sidebar-row]',
       );
     await expect.poll(settledRow).not.toBeNull();
 

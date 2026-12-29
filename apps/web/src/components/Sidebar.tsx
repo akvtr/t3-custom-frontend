@@ -52,7 +52,7 @@ import {
   THREAD_LIST_SETTLED_INITIAL_COUNT,
   THREAD_LIST_SETTLED_PAGE_COUNT,
 } from "@t3tools/client-runtime/state/thread-list";
-import { activeSortKeys, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
+import { activeSortKeys } from "@t3tools/client-runtime/state/thread-sort";
 import {
   pinnedThreadsByGroup,
   threadGroupDestinations,
@@ -388,14 +388,13 @@ function SidebarSortableContext({
   items,
   dragging,
   enabled,
-  settledOrder,
-  settledExpanded,
-  settledVisibleCount,
-  routeThreadKey,
   snoozedThreadCount,
   fallbackCardHeight,
 }: Required<
-  Omit<Parameters<typeof createSidebarSortingStrategy>[0], "cardHeight" | "slimHeight">
+  Pick<
+    Parameters<typeof createSidebarSortingStrategy>[0],
+    "items" | "enabled" | "snoozedThreadCount" | "fallbackCardHeight"
+  >
 > & {
   dragging: boolean;
   children: ReactNode;
@@ -404,10 +403,6 @@ function SidebarSortableContext({
     ? createSidebarSortingStrategy({
         items,
         enabled,
-        settledOrder,
-        settledExpanded,
-        settledVisibleCount,
-        routeThreadKey,
         snoozedThreadCount,
         fallbackCardHeight,
       })
@@ -423,13 +418,12 @@ const EMPTY_PROVIDER_ENTRIES: ReadonlyMap<string, SidebarProviderEntry> = new Ma
 const EMPTY_THREADS: readonly EnvironmentThreadShell[] = [];
 const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 
-const ALL_THREADS_VIEW = "all";
+const ACTIVE_THREADS_VIEW = "active";
 const SETTLED_THREADS_VIEW = "settled";
 
 const REVEAL_ROW_CLASS_NAME =
   "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-disabled:cursor-default";
 const SETTLED_ONLY_KEY = "t3code:sidebar:settled-only";
-const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
 
@@ -518,20 +512,6 @@ function threadShellKey(thread: Pick<SidebarThreadSummary, "environmentId" | "id
   return scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 }
 
-const NO_DRAGGED_ORDER: readonly string[] = [];
-function resolveDraggedSettledOrder(
-  drag: { readonly activeKey: string; readonly occurredAt: string },
-  threadByKey: ReadonlyMap<string, EnvironmentThreadShell>,
-  settledThreads: readonly EnvironmentThreadShell[],
-) {
-  const thread = threadByKey.get(drag.activeKey);
-  if (thread === undefined) return NO_DRAGGED_ORDER;
-  return sortSettledThreads([
-    ...settledThreads.filter((candidate) => threadShellKey(candidate) !== drag.activeKey),
-    applySidebarThreadDrop(thread, "settled", drag.occurredAt),
-  ]).map(threadShellKey);
-}
-
 function routeThreadOnly(
   threads: readonly EnvironmentThreadShell[],
   routeThreadKey: string | null,
@@ -556,7 +536,7 @@ function useSidebarThreads(input: {
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
-  /** Lists the Settled shelf alone, always open. */
+  /** Lists settled threads alone; every other view leaves them out. */
   readonly settledOnly: boolean;
 }) {
   const {
@@ -583,12 +563,6 @@ function useSidebarThreads(input: {
   );
   // Minute-quantized clocks would delay second-precise snooze wakes by up to a minute.
   const snoozeWakeClock = useSnoozeWakeClock(threads);
-  const [savedSettledShelfExpanded, setSettledShelfExpanded] = useLocalStorage(
-    SETTLED_SHELF_EXPANDED_KEY,
-    false,
-    Schema.Boolean,
-  );
-  const settledShelfExpanded = settledOnly || savedSettledShelfExpanded;
   const [snoozedShelfExpanded, setSnoozedShelfExpanded] = useLocalStorage(
     SNOOZED_SHELF_EXPANDED_KEY,
     false,
@@ -632,13 +606,13 @@ function useSidebarThreads(input: {
   const activeThreads = settledOnly ? EMPTY_THREADS : partition.activeThreads;
   const workingThreads = settledOnly ? EMPTY_THREADS : partition.workingThreads;
   const snoozedThreads = settledOnly ? EMPTY_THREADS : partition.snoozedThreads;
-  // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
+  // Older settled threads load in pages; the view lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: resolveOlderSettledScopes({
       environmentIds: [...serverConfigs.keys()],
       scopedProjectKeys,
     }),
-    expanded: settledShelfExpanded,
+    expanded: settledOnly,
     visibleCount: settledVisibleCount,
   });
   const shelves = deriveThreadListShelves({
@@ -647,7 +621,7 @@ function useSidebarThreads(input: {
     settledThreads,
     workingShelfExpanded,
     snoozedShelfExpanded,
-    settledShelfExpanded,
+    settledShelfExpanded: settledOnly,
     workingRouteThreadKey: routeRowThreadKey,
     parkedRouteThreadKey: shelfRouteThreadKey,
     settledLimit: settledVisibleCount,
@@ -658,13 +632,9 @@ function useSidebarThreads(input: {
     olderSettledShelf,
     shelves.listedSettledThreads,
   );
-  const {
-    settledCount,
-    hiddenSettledCount,
-    renderedSettledThreads,
-    visibleSnoozedThreads,
-    visibleWorkingThreads,
-  } = shelves;
+  const { settledCount, hiddenSettledCount, visibleSnoozedThreads, visibleWorkingThreads } =
+    shelves;
+  const renderedSettledThreads = settledOnly ? shelves.renderedSettledThreads : EMPTY_THREADS;
   const projectFolders =
     folderGroups === null || settledOnly
       ? null
@@ -721,16 +691,7 @@ function useSidebarThreads(input: {
     threads,
     searchableThreads: settledOnly
       ? settledThreads
-      : optimisticDrop === null
-        ? partition.searchableThreads
-        : [
-            ...pinnedThreads,
-            ...activeThreads,
-            ...workingThreads,
-            ...snoozedThreads,
-            ...settledThreads,
-          ],
-    settledVisibleCount,
+      : [...pinnedThreads, ...activeThreads, ...workingThreads, ...snoozedThreads],
     settledCount,
     olderSettledShelf,
     olderSettledFailed,
@@ -740,8 +701,6 @@ function useSidebarThreads(input: {
         scopeKey: current.scopeKey,
         count: current.count + THREAD_LIST_SETTLED_PAGE_COUNT,
       })),
-    settledShelfExpanded,
-    toggleSettledShelf: () => setSettledShelfExpanded((value) => !value),
     snoozedShelfExpanded,
     toggleSnoozedShelf: () => setSnoozedShelfExpanded((value) => !value),
     workingShelfExpanded,
@@ -1514,14 +1473,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     workingShelfEnabled,
     snoozeNow,
     searchableThreads,
-    settledVisibleCount,
     settledCount,
     olderSettledShelf,
     olderSettledFailed,
     hiddenSettledCount,
     showMoreSettled,
-    settledShelfExpanded,
-    toggleSettledShelf,
     snoozedShelfExpanded,
     toggleSnoozedShelf,
     workingShelfExpanded,
@@ -1568,7 +1524,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ["active", projectFolders === null ? activeThreads : []],
         ["working", workingShelfExpanded ? visibleWorkingThreads : []],
         ["snoozed", snoozedShelfExpanded ? visibleSnoozedThreads : []],
-        ["settled", settledShelfExpanded ? renderedSettledThreads : []],
+        ["settled", renderedSettledThreads],
       ],
       routeKey: routeRowThreadKey,
       threadKeys: allOrderedThreadKeys,
@@ -1624,11 +1580,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     threadByMatchKey === null
       ? []
       : rankMessageMatches(
-          settledOnly
-            ? threadSearch.matches.filter((match) =>
-                threadByMatchKey.has(threadSearchMatchKey(match)),
-              )
-            : threadSearch.matches,
+          threadSearch.matches.filter((match) => threadByMatchKey.has(threadSearchMatchKey(match))),
           (match) => searchSubjectOf(threadSearchMatchKey(match)),
           foldSearchQuery(threadSearchQuery),
           searchRankedAt,
@@ -2498,28 +2450,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const scale = labelHeight / SIDEBAR_DRAG_LABEL_HEIGHT;
     // Match the sorting strategy's measured card height and fallback when the list has only slim rows.
     const cardGrowth =
-      activeSection === "settled" || activeSection === "snoozed"
+      activeSection === "snoozed"
         ? (list
             ?.querySelector('[data-testid="sidebar-row-card"]')
             ?.closest("li")
             ?.getBoundingClientRect().height ?? fallbackCardHeight * scale) -
           36 * scale
         : 0;
-    const hints =
-      Number(
-        activeThreads.length === 0 || (activeSection === "active" && activeThreads.length === 1),
-      ) +
-      Number(
-        renderedSettledThreads.length === 0 ||
-          (activeSection === "settled" && renderedSettledThreads.length === 1),
-      );
+    const hints = Number(
+      activeThreads.length === 0 || (activeSection === "active" && activeThreads.length === 1),
+    );
     setDragState({
       activeKey,
       activeSection,
       targetSection: activeSection,
       targetGroup: outlines.get(activeKey)?.group.id ?? null,
       contextDrag: false,
-      // Two labels, the hints, and a slim row turning into a card, less the room the list gains for
+      // Two labels, the hint, and a slim row turning into a card, less the room the list gains for
       // the labels.
       reach:
         2 * labelHeight +
@@ -2544,12 +2491,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     !hasProjectFolders &&
     pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
       0 &&
-    (settledOnly
-      ? settledCount === 0 &&
+    (!settledOnly ||
+      (settledCount === 0 &&
         allShellsBootstrapped &&
         !olderSettledShelf.loading &&
-        !olderSettledShelf.failed
-      : settledCount === 0 || scopedProjectGroups.length > 0);
+        !olderSettledShelf.failed));
   const showEmptyState = useComposerDraftStore(
     (store) =>
       canShowEmptyState &&
@@ -2603,8 +2549,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       pinnedThreads.length +
         activeThreads.length +
         workingThreads.length +
-        snoozedThreads.length +
-        settledCount ===
+        snoozedThreads.length ===
         0
     ) {
       return [];
@@ -2624,10 +2569,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       items.push({ kind: "marker", marker: "snoozed-header" });
       items.push(...rowsOf(visibleSnoozedThreads, "snoozed"));
     }
-    items.push({ kind: "marker", marker: "settled-header" });
-    const settledRows = rowsOf(renderedSettledThreads, "settled");
-    items.push({ kind: "marker", marker: "settled-placeholder" });
-    items.push(...settledRows);
     return items;
   })();
   // Preserve the list while streamed updates leave order unchanged to retain row memoization.
@@ -2681,7 +2622,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     settledOnly,
     workingShelfExpanded,
     snoozedShelfExpanded,
-    settledShelfExpanded,
     showEmptyState,
   ].join(":");
   const previousShelfLayoutKeyRef = useRef(shelfLayoutKey);
@@ -2709,11 +2649,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     );
   };
 
-  // Keep non-drag orders constant to preserve sorting strategy and row identity during streaming.
-  const draggedSettledOrder =
-    dragState === null
-      ? NO_DRAGGED_ORDER
-      : resolveDraggedSettledOrder(dragState, threadByKey, settledThreads);
   const operableEnvironments = useEnvironmentsWithScope(
     connectedEnvironmentIds.map((environmentId) => ({ environmentId })),
     AuthOrchestrationOperateScope,
@@ -3912,14 +3847,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               <ToggleGroup
                 aria-label={gt`Thread status`}
                 className="w-full *:flex-1"
-                value={[settledOnly ? SETTLED_THREADS_VIEW : ALL_THREADS_VIEW]}
+                value={[settledOnly ? SETTLED_THREADS_VIEW : ACTIVE_THREADS_VIEW]}
                 onValueChange={([view]) => {
                   // Pressing the current choice reports no value; one of the two always applies.
                   if (view !== undefined) changeSettledOnly(view === SETTLED_THREADS_VIEW);
                 }}
               >
-                <Toggle value={ALL_THREADS_VIEW}>
-                  {gt({ context: "sidebar thread filter" })`All`}
+                <Toggle value={ACTIVE_THREADS_VIEW}>
+                  {gt({ context: "sidebar section" })`Active`}
                 </Toggle>
                 <Toggle value={SETTLED_THREADS_VIEW}>
                   {gt({ context: "sidebar section" })`Settled`}
@@ -4076,7 +4011,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               ) : hasEnvironmentFilter ? (
                 <>
                   <span>
-                    <T>No threads in the selected environments</T>
+                    {settledCount > 0 ? (
+                      <T>No active threads</T>
+                    ) : (
+                      <T>No threads in the selected environments</T>
+                    )}
                   </span>
                   <button
                     type="button"
@@ -4086,6 +4025,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     <T>Show all environments</T>
                   </button>
                 </>
+              ) : settledCount > 0 ? (
+                <T>No active threads</T>
               ) : (
                 <T>No threads yet</T>
               )}
@@ -4105,10 +4046,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 items={sidebarListItems}
                 dragging={dragState !== null}
                 enabled={!isContextDrag}
-                settledOrder={draggedSettledOrder}
-                settledExpanded={settledShelfExpanded}
-                settledVisibleCount={settledVisibleCount}
-                routeThreadKey={routeRowThreadKey}
                 snoozedThreadCount={snoozedThreads.length}
                 fallbackCardHeight={fallbackCardHeight}
               >
@@ -4121,7 +4058,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     "relative flex flex-col gap-px",
                     sidebarListItems.length > 0 && "flex-1",
                     actionSweep !== null && "**:pointer-events-none",
-                    // Projected rows (two boundary labels, two hints) extend the scroll range; a range that
+                    // Projected rows (two boundary labels, a hint) extend the scroll range; a range that
                     // shrinks as the target changes clamps scrollTop and flips the target under a still pointer.
                     // A group drag projects none.
                     dragState !== null &&
@@ -4192,10 +4129,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           navigationParent={
                             outline?.id ??
                             folderRow ??
-                            (!settledOnly &&
-                            (section === "working" ||
-                              section === "snoozed" ||
-                              section === "settled")
+                            (section === "working" || section === "snoozed"
                               ? `shelf:${section}`
                               : undefined)
                           }
@@ -4299,7 +4233,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           <SidebarThreadGroup
                             key={outline.id}
                             outline={outline}
-                            hasShelfHeader={!settledOnly}
                             tint={groupTintEnabled ? groupIconColor(outline.group.icon) : undefined}
                             canEdit={canOperateThreads(outline.members)}
                             canSettle={canOperateThreads(outline.members, true)}
@@ -4466,7 +4399,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           items.push(
                             <SidebarSectionPlaceholder
                               key="active-placeholder"
-                              marker="active-placeholder"
                               label={gt({ context: "sidebar section" })`Active`}
                               showHint={
                                 from !== null &&
@@ -4508,50 +4440,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             />,
                           );
                           break;
-                        case "settled-header":
-                          items.push(
-                            <SidebarSectionHeader
-                              key="settled-shelf-header"
-                              marker="settled-header"
-                              label={gt({ context: "sidebar section" })`Settled`}
-                              count={settledCount}
-                              dragging={from !== null}
-                              isDropTarget={dragTargetSection === "settled"}
-                              toggle={{
-                                expanded: settledShelfExpanded,
-                                onToggle: toggleSettledShelf,
-                              }}
-                            />,
-                          );
-                          break;
-                        case "settled-placeholder":
-                          items.push(
-                            <SidebarSectionPlaceholder
-                              key="settled-placeholder"
-                              marker="settled-placeholder"
-                              label={gt({ context: "sidebar section" })`Settled`}
-                              showHint={
-                                from !== null &&
-                                (renderedSettledThreads.length === 0 ||
-                                  (from === "settled" &&
-                                    renderedSettledThreads.length === 1 &&
-                                    dragTargetSection !== null &&
-                                    dragTargetSection !== "settled"))
-                              }
-                              isDropTarget={dragTargetSection === "settled"}
-                            />,
-                          );
-                          break;
                       }
                     }
                     return items;
                   })()}
-                  {settledShelfExpanded && hiddenSettledCount > 0 ? (
+                  {settledOnly && hiddenSettledCount > 0 ? (
                     <li className="list-none">
                       <button
                         type="button"
                         data-sidebar-row="settled:more"
-                        data-sidebar-parent={settledOnly ? undefined : "shelf:settled"}
                         aria-disabled={olderSettledShelf.loading}
                         onClick={() => {
                           if (olderSettledShelf.loading) return;

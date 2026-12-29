@@ -35,7 +35,6 @@ test(
     );
 
     await browser.addInitScript(() => {
-      localStorage.setItem("t3code:sidebar:settled-expanded", "true");
       const sockets = new Set<WebSocket>();
       let offline = false;
       Object.defineProperty(navigator, "onLine", { get: () => !offline });
@@ -70,6 +69,7 @@ test(
     await screen.getByRole("button", "Environment disconnected", { exact: true }).waitFor();
     await row.hover();
     await row.getByRole("button", "Settle thread", { exact: true }).tap();
+    await screen.getByRole("button", "Settled", { exact: true }).tap();
     const pending = row.getByText("Pending", { exact: true });
     await pending.waitFor();
 

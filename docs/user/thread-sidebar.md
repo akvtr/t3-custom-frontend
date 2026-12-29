@@ -40,10 +40,10 @@ If a turn fails because its workspace folder is missing, T3 pauses sending and s
 ## Sidebar layout and organization
 
 - **Resize or hide** (web/desktop): Drag the sidebar's right edge past its minimum width to hide it; hover the left window edge and click or drag the handle to bring it back.
-- **All or Settled** (web/desktop): **All** lists every thread, with settled ones in the **Settled** section at the end. **Settled** lists only settled threads, within the projects and environments you filtered to; use **Show more** for older ones. Search covers the view you are in. Each device remembers your choice.
+- **Active or Settled** (web/desktop): **Active** lists every thread you have not settled, including pinned, working, and snoozed ones. **Settled** lists only settled threads, within the projects and environments you filtered to; use **Show more** for older ones. Search covers the view you are in. Each device remembers your choice.
 - **Thread rows** (web/desktop): Each thread takes one line with its project icon, title, and status or age. To show more, such as the branch, pull request, or provider icon, arrange the rows in **Settings → Appearance**. Rows you arranged before keep their layout.
 - **Drop files onto a thread** (web/desktop): Drag files from your computer onto any thread row to open it and attach them to its composer.
-- **Pin and reorder**: Pin a thread from its menu or drag threads between **Pinned**, **Active**, and **Settled** (or drag out of **Snoozed** to wake). On web and desktop, this needs the **All** view. On mobile, use **Arrange threads** or **Move up / Move down** in the thread menu. Custom order syncs across devices (requires an up-to-date server).
+- **Pin and reorder**: Pin a thread from its menu or drag threads between **Pinned** and **Active** (or drag out of **Snoozed** to wake). On web and desktop, this needs the **Active** view. On mobile, use **Arrange threads** or **Move up / Move down** in the thread menu. Custom order syncs across devices (requires an up-to-date server).
 - **Undo** (web/desktop): Unpinning, settling, snoozing, archiving, or discarding a draft shows a 5-second **Undo** toast (`mod+z`).
 - **Titles**: Choose **Regenerate title** from a thread's menu, or customize title style in **Settings → Threads → Text generation → Thread title instructions** (global or per-project).
 
@@ -78,7 +78,7 @@ Mobile cannot drag threads or add several selected threads to a group; use web o
 
 ### Group threads by project (beta)
 
-Enable **Settings → Labs → Boring sidebar (group by project)** on web, desktop, or mobile (per device) to group active threads into collapsible project folders. Pinned threads stay above; Snoozed and Settled stay below. In this mode, the Working section and active thread reordering are disabled (dragging a thread onto the composer on web/desktop still works). On web and desktop, drop a thread on another project's folder to open **Move to project…** with that project first.
+Enable **Settings → Labs → Boring sidebar (group by project)** on web, desktop, or mobile (per device) to group active threads into collapsible project folders. Pinned threads stay above and Snoozed stays below. Settled stays below on mobile and in its own view on web and desktop. In this mode, the Working section and active thread reordering are disabled (dragging a thread onto the composer on web/desktop still works). On web and desktop, drop a thread on another project's folder to open **Move to project…** with that project first.
 
 On web and desktop, set **Settings → General → Project order** to **Manual**, then drag a project heading onto another heading to move the folder and its threads. Pinned projects stay above unpinned projects.
 

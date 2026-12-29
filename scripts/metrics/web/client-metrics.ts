@@ -1461,12 +1461,12 @@ const measurePass = Effect.fn("clientMetrics.measurePass")(function* (options: M
   const needed = [...new Set<ThreadName>(["hub", ...cases.map(threadOf)])];
   const missingFrom = (rows: ReadonlyArray<string>) =>
     needed.filter((name) => !rows.includes(rowKeyOf(seeded, name)));
-  // Working and older settled threads sit in shelves; each is opened only if a case hides there.
-  for (const shelf of ["shelf:working", "shelf:settled"]) {
-    const rows = yield* listRows;
-    if (missingFrom(rows).length === 0 || !rows.includes(shelf)) continue;
-    yield* browserPromise(`open ${shelf}`, async () => {
-      await page.locator(`[data-sidebar-row="${shelf}"]`).first().click();
+  // Working threads sit in a shelf, opened only if a case hides there.
+  const workingShelf = "shelf:working";
+  const rows = yield* listRows;
+  if (missingFrom(rows).length > 0 && rows.includes(workingShelf)) {
+    yield* browserPromise(`open ${workingShelf}`, async () => {
+      await page.locator(`[data-sidebar-row="${workingShelf}"]`).first().click();
       await page.waitForTimeout(1_000);
     });
   }

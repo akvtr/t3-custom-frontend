@@ -246,8 +246,6 @@ export function useSidebarOutlines(input: {
 
 export function SidebarThreadGroup(props: {
   outline: Outline;
-  /** False when the list shows no header for the shelf the group is in. */
-  hasShelfHeader: boolean;
   canEdit: boolean;
   canSettle: boolean;
   canPin: boolean;
@@ -389,9 +387,7 @@ export function SidebarThreadGroup(props: {
         type="button"
         data-sidebar-row={id}
         data-sidebar-parent={
-          section === "active" || section === "pinned" || !props.hasShelfHeader
-            ? undefined
-            : `shelf:${section}`
+          section === "working" || section === "snoozed" ? `shelf:${section}` : undefined
         }
         aria-expanded={!collapsed}
         onClick={props.onToggle}
