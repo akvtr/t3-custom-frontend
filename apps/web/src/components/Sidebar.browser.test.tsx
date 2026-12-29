@@ -20,6 +20,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { IssueTrackerKind } from "@t3tools/contracts/issue";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { DEFAULT_STORED_SIDEBAR_ROW_LAYOUT } from "@t3tools/shared/sidebarRowLayout";
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
@@ -925,7 +926,23 @@ describe("sidebar thread click", () => {
 });
 
 describe("sidebar settled pagination", () => {
-  it("retries a failed page without revealing another one", async () => {
+  // Settled opens the shelf by itself and must leave All's saved closed shelf alone.
+  it.each(["All", "Settled"])("retries a failed page once in the %s view", async (view) => {
+    using stack = new DisposableStack();
+    for (const [key, value] of [
+      ["t3code:sidebar:settled-only", null],
+      ["t3code:sidebar:settled-expanded", "false"],
+    ] as const) {
+      const previous = window.localStorage.getItem(key);
+      stack.defer(() =>
+        previous === null
+          ? window.localStorage.removeItem(key)
+          : window.localStorage.setItem(key, previous),
+      );
+      if (value === null) window.localStorage.removeItem(key);
+      else window.localStorage.setItem(key, value);
+    }
+    stack.defer(() => useThreadSelectionStore.getState().clearSelection());
     // Threads below `loaded` are listed; a page past them fails while `failing` is set.
     let loaded = 0;
     let failing = false;
@@ -956,7 +973,8 @@ describe("sidebar settled pagination", () => {
       }),
     );
     vi.mocked(useProjects).mockReturnValue([activeProject]);
-    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    const activeThread = threadShell(activeProject.id, 0);
+    vi.mocked(useQuietThreadShells).mockReturnValue([activeThread, ...threads]);
     vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(
       new Set([activeProject.environmentId]),
     );
@@ -965,14 +983,25 @@ describe("sidebar settled pagination", () => {
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
       </SidebarProvider>,
     );
-    const shelf = screen.container.querySelector<HTMLElement>(
-      '[data-sidebar-row="shelf:settled"]',
-    )!;
-    if (shelf.getAttribute("aria-expanded") === "false") await act(() => shelf.click());
+    const shelf = () =>
+      screen.container.querySelector<HTMLElement>('[data-sidebar-row="shelf:settled"]');
+    const viewToggle = (name: string) =>
+      screen.getByRole("group", { name: "Thread status" }).getByRole("button", { name });
+    const activeRow = screen.getByText(activeThread.title).first();
+    await expect.element(activeRow).toBeVisible();
+    if (view === "Settled") {
+      useThreadSelectionStore
+        .getState()
+        .toggleThread(scopedThreadKey(scopeThreadRef(activeThread.environmentId, activeThread.id)));
+      await userEvent.click(viewToggle("Settled"));
+      await expect.element(activeRow).not.toBeInTheDocument();
+      expect(useThreadSelectionStore.getState().selectedThreadKeys.size).toBe(0);
+      expect(shelf()).toBeNull();
+    } else {
+      await act(() => shelf()!.click());
+    }
     const settledRows = () =>
-      screen.container.querySelectorAll(
-        '[data-sidebar-parent="shelf:settled"][data-sidebar-row]:not([data-sidebar-row="settled:more"])',
-      ).length;
+      screen.container.querySelectorAll('[data-sidebar-section="settled"]').length;
     const retryButton = screen.getByRole("button", {
       name: "Could not load older threads. Retry",
       exact: true,
@@ -989,6 +1018,15 @@ describe("sidebar settled pagination", () => {
     await act(() => (retryButton.element() as HTMLButtonElement).click());
     await expect.element(moreButton).toBeInTheDocument();
     expect(settledRows()).toBe(35);
+
+    if (view === "All") return;
+    // Pressing the current choice again keeps it.
+    await userEvent.click(viewToggle("Settled"));
+    await expect.element(viewToggle("Settled")).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(viewToggle("All"));
+    await expect.element(activeRow).toBeVisible();
+    expect(shelf()?.getAttribute("aria-expanded")).toBe("false");
+    expect(settledRows()).toBe(0);
   });
 
   // regression: #55393 one offline environment's failed page blocked revealing rows other environments already loaded
@@ -1145,13 +1183,18 @@ describe("sidebar thread card layout", () => {
   const RUNNING_TERMINALS = ["term-1"];
   // Heights per thread state, in the order above, including the li's py-0.5.
   it.each([
-    { name: "default", layout: {}, heights: [82, 82, 82, 82, 82] },
+    { name: "default", layout: {}, heights: [40, 40, 40, 40, 40] },
+    {
+      name: "three lines",
+      layout: DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,
+      heights: [82, 82, 82, 82, 82],
+    },
     // Heights are measured back at the 16px default, so the card must scale with its contents.
     {
       name: "default, 20px interface font",
       layout: {},
       fontSize: 20,
-      heights: [82, 82, 82, 82, 82],
+      heights: [40, 40, 40, 40, 40],
     },
     {
       name: "everything on one line",
@@ -1444,7 +1487,7 @@ describe("sidebar thread card layout", () => {
     for (const state of states) {
       await expect.element(screen.getByText(thread(state).title).first()).toBeVisible();
     }
-    if (!("hidden" in layout && layout.hidden.includes("pullRequest"))) {
+    if (!resolveSidebarRowLayout(layout).hidden.some(({ id }) => id === "pullRequest")) {
       await expect.element(screen.getByRole("link", { name: /PR #4242/ })).toBeInTheDocument();
     }
     for (const [index, state] of states.entries()) {
@@ -1487,7 +1530,7 @@ describe("sidebar thread card layout", () => {
           );
         }
       }
-      if ("top" in layout && layout.top.at(-1) === "time") {
+      if (resolveSidebarRowLayout(layout).top.at(-1)?.id === "time") {
         const inlineTime = card.querySelector(":scope > div:first-child > .tabular-nums");
         expect(inlineTime, `${state}: time outside the status slot`).toBeNull();
       }
@@ -1532,7 +1575,10 @@ describe("sidebar thread card layout", () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarRowLayout: DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,
+    });
     const proj = project("t3code");
     const workingWithSubagents = makeThreadFixture({
       environmentId: proj.environmentId,
@@ -1692,6 +1738,21 @@ describe("sidebar thread group collapse", () => {
     await userEvent.click(heading("snoozed"));
     await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "true");
     expect(heading("active").getAttribute("aria-expanded")).toBe("true");
+
+    // Collapsing the group deselects its rows, so a bulk action cannot reach a hidden thread.
+    stack.defer(() => useThreadSelectionStore.getState().clearSelection());
+    const selection = useThreadSelectionStore.getState();
+    const threadKey = (id: string) =>
+      scopedThreadKey(scopeThreadRef(proj.environmentId, ThreadId.make(id)));
+    await act(() => {
+      selection.toggleThread(threadKey("active-1"));
+      selection.toggleThread(threadKey("snoozed-1"));
+    });
+    await userEvent.click(heading("snoozed"));
+    await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "false");
+    expect([...useThreadSelectionStore.getState().selectedThreadKeys]).toEqual([
+      threadKey("active-1"),
+    ]);
   });
 });
 

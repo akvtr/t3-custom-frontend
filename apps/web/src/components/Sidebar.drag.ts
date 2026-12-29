@@ -9,6 +9,10 @@ import {
   type SidebarSection,
 } from "./Sidebar.logic";
 
+/** Card heights at the default font size, for lists with no card to measure. */
+export const SIDEBAR_CARD_HEIGHT = 82;
+export const SIDEBAR_ONE_LINE_CARD_HEIGHT = 40;
+
 const stationary = { x: 0, y: 0, scaleX: 1, scaleY: 1 };
 const hidden = { ...stationary, scaleY: 0 };
 // A row re-renders when its transform is a new object. Most rows keep their offset when the drop
@@ -197,6 +201,8 @@ export function createSidebarSortingStrategy(input: {
   snoozedThreadCount?: number;
   cardHeight?: number;
   slimHeight?: number;
+  /** The layout's card height at the default font size, used when no card is mounted. */
+  fallbackCardHeight: number;
 }): SortingStrategy {
   if (input.enabled === false) return () => stationary;
   const { items } = input;
@@ -260,8 +266,10 @@ export function createSidebarSortingStrategy(input: {
       if (!block.includes(item) && !emptied) groups[item.section].push(item);
     }
     const scale =
-      slimHeight !== undefined ? slimHeight / 36 : (headerScale ?? (cardHeight ?? 82) / 82);
-    cardHeight ??= 82 * scale;
+      slimHeight !== undefined
+        ? slimHeight / 36
+        : (headerScale ?? (cardHeight ?? input.fallbackCardHeight) / input.fallbackCardHeight);
+    cardHeight ??= input.fallbackCardHeight * scale;
     slimHeight ??= 36 * scale;
     const group = groups[target.section];
     const order = target.section === "settled" ? input.settledOrder : target.rows;

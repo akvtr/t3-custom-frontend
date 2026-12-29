@@ -6,6 +6,8 @@ import {
   createSidebarSortingStrategy,
   restrictBelowSidebarLabel,
   restrictCarriedRowsToScrollContent,
+  SIDEBAR_CARD_HEIGHT,
+  SIDEBAR_ONE_LINE_CARD_HEIGHT,
 } from "./Sidebar.drag";
 import {
   resolveSidebarDropTarget,
@@ -26,6 +28,7 @@ const pinnedHeader = marker("pinned-header");
 const divider = marker("pinned-divider");
 const settledHeader = marker("settled-header");
 const stationary = { x: 0, y: 0, scaleX: 1, scaleY: 1 };
+const ROW_GAP = 1;
 
 function layout(
   items: readonly SidebarListItem[],
@@ -62,12 +65,17 @@ function layout(
 }
 
 function preview(
-  input: Parameters<typeof createSidebarSortingStrategy>[0],
+  input: Omit<Parameters<typeof createSidebarSortingStrategy>[0], "fallbackCardHeight"> & {
+    fallbackCardHeight?: number;
+  },
   active: string,
   over: string,
   scale = 1,
 ) {
-  const strategy = createSidebarSortingStrategy(input);
+  const strategy = createSidebarSortingStrategy({
+    fallbackCardHeight: SIDEBAR_CARD_HEIGHT,
+    ...input,
+  });
   const args = layout(input.items, active, over, scale);
   return new Map(
     input.items.map((item, index) => [sidebarListItemId(item), strategy({ ...args, index })]),
@@ -464,6 +472,7 @@ describe("sidebar drag projection", () => {
       }
       const strategy = createSidebarSortingStrategy({
         items,
+        fallbackCardHeight: SIDEBAR_CARD_HEIGHT,
         settledOrder: [],
         settledExpanded: true,
       });
@@ -478,9 +487,33 @@ describe("sidebar drag projection", () => {
     },
   );
 
+  it("opens a gap as tall as the layout's cards when only slim rows are mounted", () => {
+    const items = [
+      pinnedHeader,
+      divider,
+      marker("active-placeholder"),
+      settledHeader,
+      marker("settled-placeholder"),
+      thread("s1", "settled"),
+      thread("s2", "settled"),
+    ];
+    const headerOffset = (fallbackCardHeight: number, scale: number) =>
+      preview(
+        { items, settledOrder: ["s1", "s2"], settledExpanded: true, fallbackCardHeight },
+        "s1",
+        sidebarMarkerId("active-placeholder"),
+        scale,
+      ).get(sidebarMarkerId("settled-header"))!.y;
+    for (const scale of [1, 1.25]) {
+      expect(headerOffset(SIDEBAR_ONE_LINE_CARD_HEIGHT, scale)).toBe(40 * scale + ROW_GAP);
+      expect(headerOffset(SIDEBAR_CARD_HEIGHT, scale)).toBe(82 * scale + ROW_GAP);
+    }
+  });
+
   it("updates the projection when the target or measured geometry changes", () => {
     const strategy = createSidebarSortingStrategy({
       items: pinned,
+      fallbackCardHeight: SIDEBAR_CARD_HEIGHT,
       settledOrder: [],
       settledExpanded: true,
     });
@@ -527,6 +560,7 @@ describe("sidebar drag projection", () => {
     ];
     const strategy = createSidebarSortingStrategy({
       items,
+      fallbackCardHeight: SIDEBAR_CARD_HEIGHT,
       settledOrder: [],
       settledExpanded: true,
     });

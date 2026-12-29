@@ -7,12 +7,18 @@ import { act, render } from "../../../test/render";
 import { formatAssistantCitationForComposer } from "../../composer-logic";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { SidebarDraftBlock, useSidebarDrafts } from "./SidebarDraftBlock";
-import { DEFAULT_SIDEBAR_ROW_LAYOUT } from "./sidebarRowLayout";
+import { DEFAULT_STORED_SIDEBAR_ROW_LAYOUT } from "@t3tools/shared/sidebarRowLayout";
+import {
+  DEFAULT_SIDEBAR_ROW_LAYOUT,
+  resolveSidebarRowLayout,
+  type SidebarRowLayout,
+} from "./sidebarRowLayout";
 
 const NO_TERMINAL_LABELS: ReadonlyMap<string, string> = new Map();
 
 function DraftBlock(props: {
   routeDraftId?: string | null;
+  layout?: SidebarRowLayout;
   terminalLabels?: ReadonlyMap<string, string>;
   projectDisplayNameByKey?: ReadonlyMap<string, string>;
   onFileDropDraft?: (draftId: DraftId, files: File[]) => void;
@@ -29,7 +35,7 @@ function DraftBlock(props: {
       projectByKey={new Map()}
       projectDisplayNameByKey={props.projectDisplayNameByKey ?? new Map()}
       routeDraftId={routeDraftId}
-      layout={DEFAULT_SIDEBAR_ROW_LAYOUT}
+      layout={props.layout ?? DEFAULT_SIDEBAR_ROW_LAYOUT}
       onNavigateToDraft={vi.fn()}
       onDraftContextMenu={vi.fn()}
       onFileDropDraft={props.onFileDropDraft ?? vi.fn()}
@@ -122,6 +128,7 @@ it("lays a right-to-left project name out right to left above the draft preview"
   await using screen = await render(
     <ul>
       <DraftBlock
+        layout={resolveSidebarRowLayout(DEFAULT_STORED_SIDEBAR_ROW_LAYOUT)}
         projectDisplayNameByKey={new Map([[`${environmentId}:${projectId}`, projectName]])}
       />
     </ul>,
