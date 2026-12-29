@@ -184,21 +184,6 @@ const DEFAULT_BINDINGS = compile([
   { shortcut: modShortcut("1"), command: "thread.jump.1" },
   { shortcut: modShortcut("2"), command: "thread.jump.2" },
   { shortcut: modShortcut("3"), command: "thread.jump.3" },
-  {
-    shortcut: modShortcut("1"),
-    command: "modelPicker.jump.1",
-    whenAst: whenIdentifier("modelPickerOpen"),
-  },
-  {
-    shortcut: modShortcut("2"),
-    command: "modelPicker.jump.2",
-    whenAst: whenIdentifier("modelPickerOpen"),
-  },
-  {
-    shortcut: modShortcut("3"),
-    command: "modelPicker.jump.3",
-    whenAst: whenIdentifier("modelPickerOpen"),
-  },
 ]);
 
 describe("thread undo shortcut", () => {
@@ -341,7 +326,7 @@ describe("bracket shortcuts on Japanese (JIS) keyboards", () => {
 });
 
 describe("model picker navigation helpers", () => {
-  it("keeps default model jumps off the web even while the picker is open", () => {
+  it("runs no number shortcut while the picker is open", () => {
     const input = event({ key: "3", metaKey: true });
     assert.isNull(
       resolveShortcutCommand(input, DEFAULT_RESOLVED_KEYBINDINGS, {
@@ -349,12 +334,11 @@ describe("model picker navigation helpers", () => {
         context: { isDesktop: false, modelPickerOpen: true },
       }),
     );
-    assert.strictEqual(
+    assert.isNull(
       resolveShortcutCommand(input, DEFAULT_RESOLVED_KEYBINDINGS, {
         platform: "MacIntel",
         context: { isDesktop: true, modelPickerOpen: true },
       }),
-      "modelPicker.jump.3",
     );
     assert.strictEqual(
       resolveShortcutCommand(input, DEFAULT_RESOLVED_KEYBINDINGS, {

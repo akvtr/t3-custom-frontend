@@ -7,7 +7,12 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { describe, expect, it } from "vite-plus/test";
 
-import { poolSources, resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
+import { modelPickerModelKey } from "./modelPickerKeys";
+import {
+  poolSources,
+  resolveModelUsageReadings,
+  resolveThreadDetailsLimits,
+} from "./ThreadDetailsUsage.logic";
 
 const now = Date.parse("2026-10-30T12:00:00.000Z");
 const checkedAt = "2026-10-30T11:59:00.000Z";
@@ -122,5 +127,124 @@ describe("resolveThreadDetailsLimits", () => {
       kind: "pool",
       rows: [{ label: "Session", left: 70, accounts: 1, from: { hubs: ["Hub"], signedIn: false } }],
     });
+  });
+});
+
+describe("resolveModelUsageReadings", () => {
+  const weekly = (id: string, usedPercent: number) => ({
+    id,
+    kind: "weekly" as const,
+    label: id,
+    usedPercent,
+  });
+  function left(
+    providers: readonly ServerProvider[],
+    sources: readonly UsageLimitSourceSnapshot[],
+    models: ReadonlyArray<readonly [string, string]>,
+  ) {
+    const rows = models.map(([instance, slug]) => ({
+      instanceId: ProviderInstanceId.make(instance),
+      slug,
+    }));
+    const readings = resolveModelUsageReadings(rows, providers, sources, now);
+    return rows.map((row) => readings.get(modelPickerModelKey(row.instanceId, row.slug))?.left);
+  }
+  const direct = (id: string, usageLimits: ServerProviderUsageLimits): ServerProvider => ({
+    ...claudeInstance(usageLimits),
+    instanceId: ProviderInstanceId.make(id),
+    auth: { status: "authenticated", email: `${id}@example.com` },
+  });
+
+  it("shows the tightest limit that applies to each model on its own instance", () => {
+    const personal = direct("personal", {
+      checkedAt,
+      windows: [...limitsAt(28).windows, weekly("seven_day", 15), weekly("seven_day_opus", 90)],
+    });
+    const spent = direct("spent", limitsAt(100));
+    const unread = direct("unread", unsupported);
+    expect(
+      left(
+        [personal, spent, unread],
+        [],
+        [
+          ["personal", "claude-sonnet-5"],
+          ["personal", "claude-opus-5-5"],
+          ["spent", "claude-sonnet-5"],
+          ["unread", "claude-sonnet-5"],
+          ["missing", "claude-sonnet-5"],
+        ],
+      ),
+    ).toEqual([72, 10, 0, undefined, undefined]);
+  });
+
+  it("counts Cursor's two buckets as one allowance for models that can use both", () => {
+    const cursor: ServerProvider = {
+      ...direct("cursor", {
+        checkedAt,
+        windows: [
+          { ...weekly("autoPercentUsed", 95), kind: "monthly" },
+          { ...weekly("apiPercentUsed", 40), kind: "monthly" },
+        ],
+      }),
+      driver: ProviderDriverKind.make("cursor"),
+    };
+    expect(
+      left(
+        [cursor],
+        [],
+        [
+          ["cursor", "auto"],
+          ["cursor", "gpt-5.5"],
+        ],
+      ),
+    ).toEqual([60, 60]);
+    // An HTTP quota is a limit of its own, even when it borrows a Cursor bucket's id.
+    const quota: UsageLimitSourceSnapshot = {
+      id: UsageLimitSourceId.make("quota"),
+      kind: "http",
+      label: "Quota",
+      checkedAt,
+      accounts: [],
+      quotaAccounts: [
+        {
+          id: "team",
+          label: "Team",
+          providerInstanceId: cursor.instanceId,
+          windows: [weekly("apiPercentUsed", 95)],
+        },
+      ],
+    };
+    expect(left([cursor], [quota], [["cursor", "auto"]])).toEqual([5]);
+  });
+
+  it("averages a hub's accounts over the windows that apply, and includes HTTP quotas", () => {
+    const pooled = hub("Hub", [
+      { id: "a.json", limits: { checkedAt, windows: [weekly("seven_day", 20)] } },
+      {
+        id: "b.json",
+        limits: { checkedAt, windows: [weekly("seven_day", 40), weekly("seven_day_opus", 95)] },
+      },
+    ]);
+    const quota: UsageLimitSourceSnapshot = {
+      id: UsageLimitSourceId.make("quota"),
+      kind: "http",
+      label: "Quota",
+      checkedAt,
+      accounts: [],
+      quotaAccounts: [
+        {
+          id: "team",
+          label: "Team",
+          providerInstanceId: instanceId,
+          windows: [weekly("budget", 45)],
+        },
+      ],
+    };
+    const models = [
+      ["claudeAgent", "claude-sonnet-5"],
+      ["claudeAgent", "claude-opus-5-5"],
+    ] as const;
+    expect(left([claudeInstance(unsupported)], [pooled], models)).toEqual([70, 5]);
+    expect(left([claudeInstance(unsupported)], [pooled, quota], models)).toEqual([55, 5]);
   });
 });

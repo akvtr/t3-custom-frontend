@@ -17,6 +17,7 @@ import {
   collectLimitPools,
   elapsedShare,
   exhaustedUsageWindow,
+  modelUsageWindows,
   paceOf,
   paceRemainingPercent,
   usageLimitDisplayPercent,
@@ -223,6 +224,60 @@ describe("new thread model fallback", () => {
       ).toEqual(usesFallback ? fallback : defaultSelection);
     },
   );
+});
+
+describe("modelUsageWindows", () => {
+  const reading = (id: string, extra: object = {}) => ({ ...window, id, ...extra });
+  it.each([
+    [
+      "claudeAgent",
+      ["five_hour", "seven_day", "monthly_spend"],
+      "opus",
+      ["five_hour", "seven_day"],
+    ],
+    ["claudeAgent", ["monthly_spend"], "opus", ["monthly_spend"]],
+    ["claudeAgent", ["seven_day", "seven_day_opus"], "claude-sonnet-5", ["seven_day"]],
+    ["claudeAgent", ["seven_day_opus"], "claude-opus-5-5", ["seven_day_opus"]],
+    ["codex", ["primary", "individual"], "gpt-5.5", ["primary"]],
+    ["antigravity", ["gemini-5h", "3p-5h"], "claude-opus-5-5", ["3p-5h"]],
+    ["opencode", ["go_5h", "zen"], "openai/gpt-5.5", ["zen"]],
+    [
+      "cursor",
+      ["totalPercentUsed", "autoPercentUsed", "apiPercentUsed"],
+      "gpt-5.5",
+      ["apiPercentUsed"],
+    ],
+    [
+      "cursor",
+      ["totalPercentUsed", "autoPercentUsed", "apiPercentUsed"],
+      "composer-2.5",
+      ["autoPercentUsed", "apiPercentUsed"],
+    ],
+    ["cursor", ["totalPercentUsed"], "gpt-5.5", ["totalPercentUsed"]],
+  ])("%s %j limits %s by %j", (driver, ids, model, expected) => {
+    const windows = modelUsageWindows(
+      { driver: ProviderDriverKind.make(driver), models: [] },
+      ids.map((id) => reading(id)),
+      model,
+      now,
+    );
+    expect(windows.map(({ id }) => id)).toEqual(expected);
+  });
+  it("leaves out windows for other models and readings that have reset", () => {
+    const windows = modelUsageWindows(
+      { driver: ProviderDriverKind.make("codex"), models: [] },
+      [
+        reading("general"),
+        reading("other-model", { modelIds: ["gpt-5.6"] }),
+        reading("other-provider", { providerIds: ["anthropic"] }),
+        reading("reset", { resetsAt: "2026-09-03T11:59:00.000Z" }),
+        reading("unknown", { usedPercent: Number.NaN }),
+      ],
+      "openai/gpt-5.5",
+      now,
+    );
+    expect(windows.map(({ id }) => id)).toEqual(["general"]);
+  });
 });
 
 describe("pace", () => {

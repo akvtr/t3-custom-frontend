@@ -1,12 +1,10 @@
 import { T, useGT, useLocale, useMessages, plural, part } from "gt-react";
 import { useLegendListRef } from "~/hooks/useLegendListRef";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import {
-  type ResolvedKeybindingsConfig,
-  MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
-} from "@t3tools/contracts/keybindings";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts/model";
 import type { ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { UsageLimitSourceSnapshots } from "@t3tools/contracts/providerUsageLimits";
 import { resolveSelectableModel } from "@t3tools/shared/model";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -14,6 +12,7 @@ import {
   providerUpdateChannelLags,
 } from "@t3tools/client-runtime/providerUpdateRequiredModels";
 import { groupModelsBySubProvider } from "@t3tools/client-runtime/providerSubProviders";
+import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
 import { useNavigate } from "@tanstack/react-router";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import {
@@ -50,13 +49,14 @@ import { ModelEsque } from "./providerIconUtils";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { registerModelPickerContent } from "../../modelPickerVisibility";
-import { primaryServerKeybindingsAtom } from "../../state/server";
 import {
-  modelPickerJumpCommandForIndex,
-  modelPickerJumpIndexFromCommand,
-  resolveShortcutCommand,
-  shortcutLabelForCommand,
-} from "../../keybindings";
+  EMPTY_SERVER_PROVIDERS,
+  primaryServerKeybindingsAtom,
+  serverEnvironment,
+} from "../../state/server";
+import { resolveShortcutCommand } from "../../keybindings";
+import { useNowMinute } from "../../hooks/useNowMinute";
+import { resolveModelUsageReadings } from "./ThreadDetailsUsage.logic";
 import {
   useEnvironmentModelPreferences,
   useToggleEnvironmentModelFavorite,
@@ -174,7 +174,7 @@ function adjacentModelPickerProvider(input: {
   ]!;
 }
 
-const EMPTY_MODEL_JUMP_LABELS = new Map<string, string>();
+const EMPTY_USAGE_LIMIT_SOURCES: UsageLimitSourceSnapshots = [];
 const MODEL_LIST_ESTIMATED_ITEM_SIZE = 32;
 // Rendered heights in `--spacing` units. Chrome is the search box and list padding, plus a 1px border.
 const ROW_UNITS = 8;
@@ -183,26 +183,6 @@ const LIST_CHROME_UNITS = 15.5;
 
 function ModelListSeparator() {
   return <div className="h-0.5" />;
-}
-
-function modelJumpLabelsByKey(
-  modelKeys: ReadonlyArray<string>,
-  keybindings: ResolvedKeybindingsConfig,
-  terminalOpen: boolean,
-): ReadonlyMap<string, string> {
-  const shortcutLabelOptions = {
-    platform: navigator.platform,
-    context: { terminalFocus: false, terminalOpen, modelPickerOpen: true },
-  };
-  const mapping = new Map<string, string>();
-  for (const [index, modelKey] of modelKeys.entries()) {
-    const command = modelPickerJumpCommandForIndex(index);
-    const label = command && shortcutLabelForCommand(keybindings, command, shortcutLabelOptions);
-    if (label) {
-      mapping.set(modelKey, label);
-    }
-  }
-  return mapping.size > 0 ? mapping : EMPTY_MODEL_JUMP_LABELS;
 }
 
 function ModelPickerProviderNotices({
@@ -398,6 +378,14 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   useLayoutEffect(() => registerModelPickerContent(view.document), [view]);
   const highlightedModelKeyRef = useRef<string | null>(null);
   const { favorites } = useEnvironmentModelPreferences(props.environmentId);
+  const configAtom = serverEnvironment.configValueAtom(props.environmentId);
+  const usageProviders = resolveProvidersForCwd(
+    useAtomValue(configAtom, (config) => config?.providers) ?? EMPTY_SERVER_PROVIDERS,
+    props.workspaceCwd,
+  );
+  const usageSources =
+    useAtomValue(configAtom, (config) => config?.usageLimitSources) ?? EMPTY_USAGE_LIMIT_SOURCES;
+  const usageNow = Date.parse(`${useNowMinute()}:00Z`);
   const activeEntry = props.instanceEntries.find(
     (entry) => entry.instanceId === props.activeInstanceId,
   );
@@ -557,7 +545,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     return resolvedModel;
   };
 
-  const modelJumpShortcutContext = {
+  const pickerShortcutContext = {
     terminalFocus: false,
     terminalOpen: props.terminalOpen,
     modelPickerOpen: true,
@@ -849,10 +837,6 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       : [];
   });
 
-  const modelJumpModelKeys = visibleModels
-    .filter((model) => !getModelDisabledReason?.(model.instanceId, model.slug))
-    .slice(0, MODEL_PICKER_JUMP_KEYBINDING_COMMANDS.length)
-    .map((model) => modelPickerModelKey(model.instanceId, model.slug));
   const allItemKeys = ((): string[] => [
     ...flatModels.map((model) => modelPickerModelKey(model.instanceId, model.slug)),
     ...new Set(
@@ -888,10 +872,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       ),
     ))();
 
-  const modelJumpLabelByKey = modelJumpLabelsByKey(
-    modelJumpModelKeys,
-    keybindings,
-    props.terminalOpen,
+  const usageReadingByKey = resolveModelUsageReadings(
+    visibleModels,
+    usageProviders,
+    usageSources,
+    usageNow,
   );
   const badgedInstanceIds = new Set(
     instanceEntries
@@ -910,7 +895,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     badgedInstanceIds,
     badgeTextByInstanceId,
     favoritesSet,
-    modelJumpLabelByKey,
+    usageReadingByKey,
     activeModelKey,
     selectedModelKeySet,
   };
@@ -928,7 +913,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
 
     const command = resolveShortcutCommand(event, keybindings, {
       platform: navigator.platform,
-      context: modelJumpShortcutContext,
+      context: pickerShortcutContext,
     });
     if (command === "modelPicker.previousProvider" || command === "modelPicker.nextProvider") {
       event.preventDefault();
@@ -946,29 +931,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         next === "favorites" ? gt`Favorites` : (entryByInstanceId.get(next)?.displayName ?? next),
         "model-picker",
       );
-      return;
     }
-    const jumpIndex = modelPickerJumpIndexFromCommand(command ?? "");
-    if (jumpIndex === null) {
-      return;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-
-    const targetModelKey = modelJumpModelKeys[jumpIndex];
-    if (!targetModelKey) {
-      return;
-    }
-    const model = parseModelPickerModelKey(targetModelKey);
-    if (!model) {
-      return;
-    }
-    const selectedSlug = handleModelSelect(model.slug, model.instanceId);
-    if (selectedSlug === null) return;
-    const name = flatModels.find(
-      (item) => item.slug === selectedSlug && item.instanceId === model.instanceId,
-    )?.name;
-    announce(gt`Model: ${{ name: name ?? selectedSlug }}`, "model-picker");
   };
 
   return (
@@ -1231,6 +1194,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 }
                 const disabledReason =
                   getModelDisabledReason?.(model.instanceId, model.slug) ?? null;
+                const usageReading = usageReadingByKey.get(modelKey);
                 return (
                   <ModelListRow
                     key={modelKey}
@@ -1256,7 +1220,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     showNewBadge={model.badge === "new"}
                     unavailable={model.isUnavailable === true}
                     notice={model.notice}
-                    jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
+                    remainingPercent={usageReading?.left ?? null}
+                    remainingTone={usageReading?.tone ?? null}
                     disabledReason={disabledReason}
                     onToggleFavorite={toggleFavorite}
                   />

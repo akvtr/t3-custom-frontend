@@ -2,18 +2,11 @@ import { useAtomValue } from "@effect/atom-react";
 import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import type {
-  ServerProviderUsageWindow,
-  UsageLimitSourceSnapshots,
-} from "@t3tools/contracts/providerUsageLimits";
+import type { UsageLimitSourceSnapshots } from "@t3tools/contracts/providerUsageLimits";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   type LimitPace,
   type LimitPoolMember,
-  type LimitPoolWindow,
-  paceOf,
-  paceRemainingPercent,
-  remainingPercent,
   usageLimitDisplayPercent,
 } from "@t3tools/shared/usageLimits";
 import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
@@ -31,6 +24,7 @@ import { useNowMinute } from "../../hooks/useNowMinute";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+import { limitReading, type UsageTone } from "@t3tools/client-runtime/state/usage";
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
@@ -49,11 +43,12 @@ import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { THREAD_DETAILS_PANEL_CHEVRON_CLASS } from "./threadDetailsPanelStyles";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import {
-  nextPoolReset,
   poolSources,
   resolveThreadDetailsLimits,
   resolveThreadHttpQuotas,
 } from "./ThreadDetailsUsage.logic";
+
+export { limitReading, type UsageTone };
 
 const LegacyCollapsedLimitGroups = Schema.Array(Schema.String);
 const isLegacyCollapsed = Schema.is(LegacyCollapsedLimitGroups);
@@ -73,14 +68,6 @@ export interface ThreadDetailsUsageInput {
   readonly model: string | null;
   readonly sources: UsageLimitSourceSnapshots;
   readonly contextWindow: ContextWindowSnapshot | null;
-}
-
-export type UsageTone = "error" | "warning" | null;
-
-function limitTone(left: number, ahead: boolean): UsageTone {
-  if (left <= 10) return "error";
-  if (left <= 20 || ahead) return "warning";
-  return null;
 }
 
 export function openUsageLimits() {
@@ -441,34 +428,6 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
       </div>
     </ThreadDetailsSection>
   );
-}
-
-export function limitReading(
-  window: ServerProviderUsageWindow | LimitPoolWindow,
-  now: number,
-  showUsed: boolean,
-) {
-  const pool = "members" in window ? window : null;
-  const weeklyMembers =
-    pool?.kind === "weekly" && pool.columns.length > 1
-      ? pool.columns.filter((column) => column.window !== null)
-      : null;
-  let left = pool ? pool.remainingPercent : remainingPercent(window);
-  if (weeklyMembers) {
-    // The Usage page weights some plans by capacity. Here each reporting account counts once.
-    const used = weeklyMembers.reduce((sum, member) => sum + member.window.usedPercent, 0);
-    left = Math.round(100 - used / weeklyMembers.length);
-  }
-  const displayed = usageLimitDisplayPercent(left, showUsed);
-  const pace = pool ? pool.pace : paceOf(window, now);
-  const timeLeft = pool ? pool.paceRemainingPercent : paceRemainingPercent(window, now);
-  const next = pool && nextPoolReset(pool, now);
-  // A pooled limit can be ahead on average but refill before it runs out.
-  const untilReset = pool ? next && paceRemainingPercent(next.member.window, now) : timeLeft;
-  const ahead =
-    pace === "ahead" && left > 0 && untilReset !== null && left < untilReset && untilReset < 100;
-  const tone = limitTone(left, ahead);
-  return { window, pool, weeklyMembers, left, displayed, pace, timeLeft, next, ahead, tone };
 }
 
 function limitValueColor(tone: UsageTone) {

@@ -20,5 +20,5 @@ In a web browser, plain `F6` may focus the browser toolbar. Use `mod+F6` and `mo
 ## Focus behavior
 
 - Closing the command palette returns focus to the composer in chat (or the previous control elsewhere).
-- While the command palette or model picker is open, number shortcuts select its entries instead of switching threads.
+- While the command palette is open, number shortcuts select its entries instead of switching threads. While the model picker is open, they do nothing.
 - If you resume typing in the composer while a terminal is starting, the composer keeps focus when the terminal finishes loading.

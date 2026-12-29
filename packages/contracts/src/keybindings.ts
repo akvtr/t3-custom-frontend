@@ -20,20 +20,6 @@ export const THREAD_JUMP_KEYBINDING_COMMANDS = [
 ] as const;
 export type ThreadJumpKeybindingCommand = (typeof THREAD_JUMP_KEYBINDING_COMMANDS)[number];
 
-export const MODEL_PICKER_JUMP_KEYBINDING_COMMANDS = [
-  "modelPicker.jump.1",
-  "modelPicker.jump.2",
-  "modelPicker.jump.3",
-  "modelPicker.jump.4",
-  "modelPicker.jump.5",
-  "modelPicker.jump.6",
-  "modelPicker.jump.7",
-  "modelPicker.jump.8",
-  "modelPicker.jump.9",
-] as const;
-export type ModelPickerJumpKeybindingCommand =
-  (typeof MODEL_PICKER_JUMP_KEYBINDING_COMMANDS)[number];
-
 const THREAD_KEYBINDING_COMMANDS = [
   "thread.stop",
   "thread.steerQueuedMessage",
@@ -58,7 +44,6 @@ const MODEL_PICKER_KEYBINDING_COMMANDS = [
   "modelPicker.toggle",
   "modelPicker.previousProvider",
   "modelPicker.nextProvider",
-  ...MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
 ] as const;
 
 export const STATIC_KEYBINDING_COMMANDS = [

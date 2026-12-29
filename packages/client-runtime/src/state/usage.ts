@@ -1,10 +1,19 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
 import {
   UsageProviderKind,
   type UsageModelFilter,
   type UsageSummary,
   type UsageSummaryInput,
 } from "@t3tools/contracts/usage";
+import {
+  isAlternativeUsageWindow,
+  paceOf,
+  paceRemainingPercent,
+  remainingPercent,
+  usageLimitDisplayPercent,
+  type LimitPoolWindow,
+} from "@t3tools/shared/usageLimits";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import type * as Atom from "effect/reactivity/Atom";
@@ -19,6 +28,88 @@ import { executeAtomQuery, runAtomCommand, squashAtomCommandFailure } from "./ru
 import type { createServerEnvironmentAtoms } from "./server.ts";
 
 const isEnvironmentRpcUnavailable = Schema.is(EnvironmentRpcUnavailableError);
+
+const ERROR_REMAINING_PERCENT = 10;
+const WARNING_REMAINING_PERCENT = 20;
+
+export type UsageTone = "error" | "warning" | null;
+
+function limitTone(left: number, ahead: boolean): UsageTone {
+  if (left <= ERROR_REMAINING_PERCENT) return "error";
+  if (left <= WARNING_REMAINING_PERCENT || ahead) return "warning";
+  return null;
+}
+
+export function nextPoolReset(window: LimitPoolWindow, now: number) {
+  const pooled = window.members.length > 1;
+  return (
+    window.resets.find((reset) => reset.at > now && (!pooled || reset.restoresPercent > 0)) ?? null
+  );
+}
+
+export function limitReading(
+  window: ServerProviderUsageWindow | LimitPoolWindow,
+  now: number,
+  showUsed: boolean,
+) {
+  const pool = "members" in window ? window : null;
+  const weeklyMembers =
+    pool?.kind === "weekly" && pool.columns.length > 1
+      ? pool.columns.filter((column) => column.window !== null)
+      : null;
+  let left = pool ? pool.remainingPercent : remainingPercent(window);
+  if (weeklyMembers) {
+    // The Usage page weights some plans by capacity. Here each reporting account counts once.
+    const used = weeklyMembers.reduce((sum, member) => sum + member.window.usedPercent, 0);
+    left = Math.round(100 - used / weeklyMembers.length);
+  }
+  const displayed = usageLimitDisplayPercent(left, showUsed);
+  const pace = pool ? pool.pace : paceOf(window, now);
+  const timeLeft = pool ? pool.paceRemainingPercent : paceRemainingPercent(window, now);
+  const next = pool && nextPoolReset(pool, now);
+  // A pooled limit can be ahead on average but refill before it runs out.
+  const untilReset = pool ? next && paceRemainingPercent(next.member.window, now) : timeLeft;
+  const ahead =
+    pace === "ahead" && left > 0 && untilReset !== null && left < untilReset && untilReset < 100;
+  const tone = limitTone(left, ahead);
+  return { window, pool, weeklyMembers, left, displayed, pace, timeLeft, next, ahead, tone };
+}
+
+type LimitReading = ReturnType<typeof limitReading>;
+
+/**
+ * The reading that runs out first among windows that all meter the same model. Quota sources name
+ * their own windows, so the provider's window ids mean nothing in `quotaWindows`.
+ */
+export function tightestLimitReading(
+  windows: ReadonlyArray<ServerProviderUsageWindow | LimitPoolWindow>,
+  quotaWindows: ReadonlyArray<ServerProviderUsageWindow>,
+  now: number,
+): LimitReading | null {
+  const readingsOf = (entries: ReadonlyArray<ServerProviderUsageWindow | LimitPoolWindow>) =>
+    entries
+      .map((window) => limitReading(window, now, false))
+      .filter(({ left }) => Number.isFinite(left));
+  const readings = readingsOf(windows);
+  const constraints = [
+    ...readings.filter(({ window }) => !isAlternativeUsageWindow(window)),
+    ...readingsOf(quotaWindows),
+  ];
+  // Work continues while either bucket has room, so only the fuller one is a constraint.
+  const [fullestAlternative] = readings
+    .filter(({ window }) => isAlternativeUsageWindow(window))
+    .sort((left, right) => right.left - left.left);
+  if (fullestAlternative) constraints.push(fullestAlternative);
+  return constraints.reduce<LimitReading | null>(
+    (tightest, reading) =>
+      tightest === null ||
+      reading.left < tightest.left ||
+      (reading.left === tightest.left && tightest.tone === null)
+        ? reading
+        : tightest,
+    null,
+  );
+}
 
 /** The Usage tab asks each environment with that environment's configured model filter. */
 export function usageSummaryInput(

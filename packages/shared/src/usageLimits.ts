@@ -54,28 +54,138 @@ export function windowLimitsModel(
   return model !== null && scopeToken(model).includes(window.id.slice(SCOPED_WINDOW_PREFIX.length));
 }
 
+type ModelProvider = Pick<ServerProvider, "driver" | "models">;
+
+const CURSOR_AUTOMATIC_MODEL = /^(auto|default|grok|composer)/;
+const CURSOR_API_WINDOW = "apiPercentUsed";
+const CURSOR_AUTO_WINDOW = "autoPercentUsed";
+
+function hasSplitCursorWindows(windows: ReadonlyArray<ServerProviderUsageWindow>): boolean {
+  return [CURSOR_API_WINDOW, CURSOR_AUTO_WINDOW].every((id) =>
+    windows.some((window) => window.id === id),
+  );
+}
+
+// Claude's monthly spend cap covers extra usage when the account has plan windows.
+function hasClaudePlanWindows(
+  driver: string | undefined,
+  windows: ReadonlyArray<ServerProviderUsageWindow>,
+): boolean {
+  return (
+    driver === "claudeAgent" && windows.some(({ id }) => id === "five_hour" || id === "seven_day")
+  );
+}
+
+/** False once the reported window has reset, so its reading describes an allowance that is gone. */
+function isWindowCurrent(window: ServerProviderUsageWindow, now: number): boolean {
+  const resetsAt = resetMillis(window);
+  return resetsAt === null || resetsAt > now;
+}
+
+function windowListsModel(window: ServerProviderUsageWindow, model: string): boolean {
+  return (
+    (window.modelIds === undefined || window.modelIds.includes(model)) &&
+    (window.providerIds === undefined || window.providerIds.includes(model.split("/")[0] ?? ""))
+  );
+}
+
+/** Whether a window has a usable reading that covers the model, going by what it lists. */
+export function isReadableModelWindow(
+  window: ServerProviderUsageWindow,
+  model: string,
+  now: number,
+): boolean {
+  return (
+    Number.isFinite(window.usedPercent) &&
+    isWindowCurrent(window, now) &&
+    windowListsModel(window, model)
+  );
+}
+
+/** Whether a window's id lets it meter the model. Cursor's windows depend on each other instead. */
+function driverWindowLimitsModel(
+  provider: ModelProvider,
+  window: ServerProviderUsageWindow,
+  model: string,
+): boolean {
+  switch (provider.driver) {
+    case "claudeAgent":
+      return windowLimitsModel(window, model);
+    case "antigravity": {
+      // `agy usage` meters Gemini and Claude/GPT ("3p-") models in separate buckets.
+      // A saved default is an alias of the model the instance advertises as its default.
+      const slug = provider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model;
+      const family = slug.match(/^(gemini|claude|gpt)-/)?.[1];
+      const pool = window.id.match(/^(gemini|3p)-/)?.[1];
+      return (
+        pool === undefined || family === undefined || (pool === "gemini") === (family === "gemini")
+      );
+    }
+    case "opencode":
+      return !window.id.startsWith("go_") || model.startsWith("opencode-go/");
+    default:
+      return true;
+  }
+}
+
+function cursorWindowLimitsModel(
+  window: ServerProviderUsageWindow,
+  model: string,
+  isSplit: boolean,
+): boolean {
+  const isAutomatic = CURSOR_AUTOMATIC_MODEL.test(model);
+  switch (window.id) {
+    case CURSOR_API_WINDOW:
+      return !isAutomatic || isSplit;
+    case CURSOR_AUTO_WINDOW:
+      return isAutomatic;
+    default:
+      return !isSplit;
+  }
+}
+
+/** The current windows of one account that meter a model, whether or not they are used up. */
+export function modelUsageWindows(
+  provider: ModelProvider,
+  reported: ReadonlyArray<ServerProviderUsageWindow>,
+  model: string,
+  now: number,
+): ReadonlyArray<ServerProviderUsageWindow> {
+  const windows = planUsageWindows(provider.driver, reported);
+  const hasPlanWindows = hasClaudePlanWindows(provider.driver, windows);
+  const isSplit = hasSplitCursorWindows(windows);
+  return windows.filter(
+    (window) =>
+      isReadableModelWindow(window, model, now) &&
+      !(hasPlanWindows && window.id === "monthly_spend") &&
+      (provider.driver === "cursor"
+        ? cursorWindowLimitsModel(window, model, isSplit)
+        : driverWindowLimitsModel(provider, window, model)),
+  );
+}
+
+/**
+ * Whether a window is one of two buckets the same model can draw from. Of the windows
+ * `modelUsageWindows` returns, both list only for a model Cursor routes automatically.
+ */
+export function isAlternativeUsageWindow(window: { readonly id: string }): boolean {
+  return window.id === CURSOR_API_WINDOW || window.id === CURSOR_AUTO_WINDOW;
+}
+
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,
   model?: string | null,
 ) {
   const windows = planUsageWindows(provider?.driver, provider?.usageLimits?.windows ?? []);
-  // Claude's monthly spend cap covers extra usage when the account has plan windows.
-  const hasClaudePlanWindows =
-    provider?.driver === "claudeAgent" &&
-    windows.some((window) => window.id === "five_hour" || window.id === "seven_day");
+  const hasPlanWindows = hasClaudePlanWindows(provider?.driver, windows);
   const exhausted = windows.filter(
     (window) =>
-      !(hasClaudePlanWindows && window.id === "monthly_spend") &&
+      !(hasPlanWindows && window.id === "monthly_spend") &&
       window.overageAllowed !== true &&
       (window.usedPercent ?? 0) >= 100 &&
-      (model == null || window.modelIds === undefined || window.modelIds.includes(model)) &&
-      (model == null ||
-        window.providerIds === undefined ||
-        window.providerIds.includes(model.split("/")[0] ?? "")) &&
-      (!window.resetsAt ||
-        !Number.isFinite(Date.parse(window.resetsAt)) ||
-        Date.parse(window.resetsAt) > now),
+      (model == null || windowListsModel(window, model)) &&
+      isWindowCurrent(window, now),
   );
   if (model === undefined) return exhausted[0];
   // A null model asks when the first usable pool reopens for the account.
@@ -117,40 +227,16 @@ export function exhaustedUsageWindow(
         return limits[0];
     }
   }
-  switch (provider?.driver) {
-    case "claudeAgent":
-      return exhausted.find((window) => windowLimitsModel(window, model));
-    case "cursor": {
-      const api = exhausted.find((window) => window.id === "apiPercentUsed");
-      const auto = exhausted.find((window) => window.id === "autoPercentUsed");
-      const total =
-        !windows.some(({ id }) => id === "apiPercentUsed") ||
-        !windows.some(({ id }) => id === "autoPercentUsed")
-          ? exhausted.find((window) => window.id === "totalPercentUsed")
-          : undefined;
-      return total ?? (/^(auto|default|grok|composer)/.test(model) ? auto && api : api);
-    }
-    case "antigravity": {
-      // `agy usage` meters Gemini and Claude/GPT ("3p-") models in separate buckets.
-      // A saved default is an alias of the model the instance advertises as its default.
-      const slug = provider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model;
-      const family = slug.match(/^(gemini|claude|gpt)-/)?.[1];
-      return exhausted.find((window) => {
-        const pool = window.id.match(/^(gemini|3p)-/)?.[1];
-        return (
-          pool === undefined ||
-          family === undefined ||
-          (pool === "gemini") === (family === "gemini")
-        );
-      });
-    }
-    case "opencode":
-      return exhausted.find(
-        (window) => !window.id.startsWith("go_") || model.startsWith("opencode-go/"),
-      );
-    default:
-      return exhausted[0];
+  if (!provider) return undefined;
+  if (provider.driver === "cursor") {
+    const api = exhausted.find((window) => window.id === CURSOR_API_WINDOW);
+    const auto = exhausted.find((window) => window.id === CURSOR_AUTO_WINDOW);
+    const total = hasSplitCursorWindows(windows)
+      ? undefined
+      : exhausted.find((window) => window.id === "totalPercentUsed");
+    return total ?? (CURSOR_AUTOMATIC_MODEL.test(model) ? auto && api : api);
   }
+  return exhausted.find((window) => driverWindowLimitsModel(provider, window, model));
 }
 
 export function resolveNewThreadModelSelection(input: {

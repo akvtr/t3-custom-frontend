@@ -6,8 +6,8 @@ import { getDisplayModelName } from "./providerIconUtils";
 import { ComboboxItem } from "../ui/combobox";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
-import { Kbd } from "../ui/kbd";
 import { cn } from "~/lib/utils";
+import type { UsageTone } from "@t3tools/client-runtime/state/usage";
 import { textDirection } from "~/textDirection";
 import { modelPickerModelKey } from "./modelPickerKeys";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
@@ -34,7 +34,9 @@ export const ModelListRow = memo(function ModelListRow(props: {
   showNewBadge?: boolean;
   unavailable?: boolean;
   notice?: string | undefined;
-  jumpLabel?: string | null;
+  /** What is left of the model's tightest usage limit. Null when no limit is known. */
+  remainingPercent: number | null;
+  remainingTone: UsageTone;
   disabledReason?: string | null;
   onToggleFavorite: (instanceId: ProviderInstanceId, slug: string) => void;
 }) {
@@ -145,7 +147,21 @@ export const ModelListRow = memo(function ModelListRow(props: {
           label={props.isFavorite ? gt`Remove from favorites` : gt`Add to favorites`}
           align="center"
         />
-        {props.jumpLabel ? <Kbd>{props.jumpLabel}</Kbd> : null}
+        {props.remainingPercent === null ? null : (
+          <span
+            className={cn(
+              "text-xs tabular-nums",
+              props.remainingTone === "error"
+                ? "text-error-foreground light:brightness-85"
+                : props.remainingTone === "warning"
+                  ? "text-warning-foreground light:brightness-85"
+                  : "text-muted-foreground",
+            )}
+          >
+            <span aria-hidden>{props.remainingPercent}%</span>
+            <span className="sr-only">{gt`${{ percent: props.remainingPercent }}% remaining`}</span>
+          </span>
+        )}
       </div>
     </ComboboxItem>
   );

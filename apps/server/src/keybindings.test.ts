@@ -210,6 +210,51 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
+  it.effect("drops saved model jump shortcuts on startup and keeps every other entry", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      const jump = (n: number) => ({
+        key: `mod+${n}`,
+        command: `modelPicker.jump.${n}`,
+        when: "modelPickerOpen && isDesktop",
+      });
+      const override = { key: "mod+shift+y", command: "terminal.toggle", note: "mine" };
+      const toggle = { key: "mod+shift+u", command: "modelPicker.toggle" };
+      const invalid = { key: "mod+x", command: "modelPicker.jump.10" };
+      const write = (entries: readonly unknown[]) =>
+        fs.writeFileString(keybindingsConfigPath, JSON.stringify(entries));
+      const persisted = Effect.map(
+        fs.readFileString(keybindingsConfigPath),
+        (contents): unknown[] => JSON.parse(contents),
+      );
+      const keybindings = yield* Keybindings.Keybindings;
+
+      // A file with a real mistake is left alone, and the mistake keeps its place in the file.
+      yield* write([jump(1), override, invalid]);
+      const { issues } = yield* keybindings.loadConfigState;
+      assert.deepEqual(
+        issues.map((issue) => issue.kind === "keybindings.invalid-entry" && issue.index),
+        [2],
+      );
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      assert.deepEqual(yield* persisted, [jump(1), override, invalid]);
+
+      yield* write([jump(1), override, jump(9), toggle]);
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      const cleaned = yield* persisted;
+      assert.deepEqual(cleaned.slice(-2), [override, toggle]);
+      assert.notInclude(JSON.stringify(cleaned), "modelPicker.jump");
+
+      // With every default present, a retired entry alone still triggers the cleanup.
+      yield* write([jump(2), ...cleaned]);
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      assert.deepEqual(yield* persisted, cleaned);
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      assert.deepEqual(yield* persisted, cleaned);
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
+
   it.effect(
     "upserts missing default keybindings on startup without overriding existing command rules",
     () =>

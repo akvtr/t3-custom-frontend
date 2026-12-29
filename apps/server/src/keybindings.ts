@@ -220,6 +220,17 @@ function encodeWhenAst(node: KeybindingWhenNode): string {
   }
 }
 
+// Numbered model shortcuts were removed. Older configs still list their saved defaults.
+const RETIRED_COMMAND_PATTERN = /^modelPicker\.jump\.[1-9]$/;
+
+function isRetiredKeybindingEntry(entry: unknown): boolean {
+  return (
+    Predicate.hasProperty(entry, "command") &&
+    typeof entry.command === "string" &&
+    RETIRED_COMMAND_PATTERN.test(entry.command)
+  );
+}
+
 const RawKeybindingsEntries = fromLenientJson(Schema.Array(Schema.Unknown));
 const RawKeybindingsEntriesPrettyJson = fromJsonStringPretty(Schema.Array(Schema.Unknown));
 const decodeKeybindingRuleExit = Schema.decodeUnknownExit(KeybindingRule);
@@ -382,12 +393,14 @@ const make = Effect.gen(function* () {
     {
       readonly keybindings: readonly KeybindingRule[];
       readonly issues: readonly ServerConfigIssue[];
+      /** The raw entry behind each rule in `keybindings`, by index. */
       readonly entries: ReadonlyArray<unknown>;
+      readonly hasRetiredEntries: boolean;
     },
     KeybindingsConfigError
   > {
     if (!(yield* readConfigExists)) {
-      return { keybindings: [], issues: [], entries: [] };
+      return { keybindings: [], issues: [], entries: [], hasRetiredEntries: false };
     }
 
     const rawConfig = yield* readRawConfig;
@@ -398,12 +411,19 @@ const make = Effect.gen(function* () {
         keybindings: [],
         issues: [malformedConfigIssue(detail)],
         entries: [],
+        hasRetiredEntries: false,
       };
     }
 
     const keybindings: KeybindingRule[] = [];
     const issues: ServerConfigIssue[] = [];
+    const entries: unknown[] = [];
+    let hasRetiredEntries = false;
     for (const [index, entry] of decodedEntries.value.entries()) {
+      if (isRetiredKeybindingEntry(entry)) {
+        hasRetiredEntries = true;
+        continue;
+      }
       const decodedRule = decodeKeybindingRuleExit(entry);
       if (decodedRule._tag === "Failure") {
         const detail = Cause.pretty(decodedRule.cause);
@@ -430,9 +450,10 @@ const make = Effect.gen(function* () {
         continue;
       }
       keybindings.push(decodedRule.value);
+      entries.push(entry);
     }
 
-    return { keybindings, issues, entries: decodedEntries.value };
+    return { keybindings, issues, entries, hasRetiredEntries };
   });
 
   const appliedMigrationsPath = path.join(
@@ -640,8 +661,11 @@ const make = Effect.gen(function* () {
       const replacements = matchedDefaults.filter(
         ({ add, replaceWith }) => replaceWith && (!add || defaultsToAppend.includes(add)),
       );
-      if (defaultsToAppend.length > 0 || replacements.length > 0) {
-        // With no issues every entry decoded, so the written-back raw entries line up by index.
+      if (
+        defaultsToAppend.length > 0 ||
+        replacements.length > 0 ||
+        runtimeConfig.hasRetiredEntries
+      ) {
         const updatedConfig = customConfig.map(
           (entry, index) =>
             replacements.find((late) => isSameKeybindingRule(entry, late.match))?.replaceWith ??
