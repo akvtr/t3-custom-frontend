@@ -5259,6 +5259,8 @@
   "97e259062514b692": ["残り ", ["left"], "%"],
   "b2623d5adf5b4887": [["label"], ": 残り ", ["left"], "%"],
   "8e3bdf76bd97ef90": "サインイン済みのアカウント",
+  "ed3d33ec5b19a162": [["duration"], "後に", ["percent"], "%回復"],
+  "e5e8ba5c8b18773d": [["duration"], "後にリセット"],
   "f6729ad1815600e9": [["duration"], "後に +", ["percent"], "% · ", ["time"]],
   "cc79e9adf707d227": ["取得元: ", ["sources"]],
   "bdcef6cf8a531442": [["label"], ": ", ["accounts"], " 個のアカウントで残り ", ["left"], "%"],

@@ -4681,6 +4681,8 @@
   "97e259062514b692": [["left"], "% left"],
   "b2623d5adf5b4887": [["label"], ": ", ["left"], "% left"],
   "8e3bdf76bd97ef90": "Signed-in accounts",
+  "ed3d33ec5b19a162": ["+", ["percent"], "% in ", ["duration"]],
+  "e5e8ba5c8b18773d": ["Resets in ", ["duration"]],
   "f6729ad1815600e9": ["+", ["percent"], "% in ", ["duration"], " · ", ["time"]],
   "cc79e9adf707d227": ["From ", ["sources"]],
   "bdcef6cf8a531442": [["label"], ": ", ["left"], "% left across ", ["accounts"], " accounts"],

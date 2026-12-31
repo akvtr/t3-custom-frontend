@@ -1,6 +1,10 @@
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { EditorId } from "@t3tools/contracts/editor";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import type {
+  OrchestrationV2ProviderTurn,
+  OrchestrationV2ProviderTurnTokenUsage,
+} from "@t3tools/contracts/orchestrationV2";
 import type { ProjectScript } from "@t3tools/contracts/project";
 
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -21,8 +25,10 @@ import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 import { ThreadRepositorySections } from "./ThreadRepositorySections";
 import { ThreadServersPanel } from "./ThreadServersPanel";
+import { responseOutputSpeed, turnOutputSpeed } from "./composerStats.logic";
 import {
   ThreadDetailsContext,
+  ThreadDetailsOutputSpeed,
   ThreadDetailsUsage,
   type ThreadDetailsUsageInput,
 } from "./ThreadDetailsUsage";
@@ -99,6 +105,10 @@ interface ThreadDetailsPanelProps extends Pick<
   onUpdateProjectScript: ComponentProps<typeof ProjectScriptsControl>["onUpdateScript"];
   onDeleteProjectScript: (scriptId: string) => Promise<ProjectScriptActionResult>;
   usage: ThreadDetailsUsageInput;
+  /** Scoped route key: a measured output speed never outlives the thread it belongs to. */
+  threadKey: string;
+  liveTokenUsage: OrchestrationV2ProviderTurnTokenUsage | null;
+  providerTurns: ReadonlyArray<OrchestrationV2ProviderTurn>;
   taskList: TaskListPlan | null;
 }
 
@@ -113,6 +123,23 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
+  const measuredSpeed = responseOutputSpeed(props.liveTokenUsage);
+  // A new response clears the usage it replaces, so the last speed stays until the next one ends.
+  // Held above the card's content, which unmounts while the card is closed or the block is hidden.
+  const [retainedSpeed, setRetainedSpeed] = useState({
+    threadKey: props.threadKey,
+    speed: measuredSpeed,
+  });
+  if (
+    retainedSpeed.threadKey !== props.threadKey ||
+    (measuredSpeed !== null &&
+      measuredSpeed.tokensPerSecond !== retainedSpeed.speed?.tokensPerSecond)
+  ) {
+    setRetainedSpeed({ threadKey: props.threadKey, speed: measuredSpeed });
+  }
+  const outputSpeed = visible.outputSpeed
+    ? (measuredSpeed ?? retainedSpeed.speed ?? turnOutputSpeed(props.providerTurns))
+    : null;
   const t3File = useT3ProjectFileState(
     props.environmentId,
     props.activeProjectScripts && visible.scripts ? props.gitCwd : null,
@@ -350,10 +377,16 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               cwd={props.gitCwd}
             />
           ) : null,
-          context:
-            visible.context && props.usage.contextWindow ? (
-              <ThreadDetailsContext usage={props.usage.contextWindow} />
-            ) : null,
+          context: visible.context ? (
+            <ThreadDetailsContext
+              environmentId={props.environmentId}
+              threadId={props.isServerThread ? props.threadId : null}
+              usage={props.usage.contextWindow}
+            />
+          ) : null,
+          outputSpeed: visible.outputSpeed ? (
+            <ThreadDetailsOutputSpeed speed={outputSpeed} />
+          ) : null,
           machineLoad: visible.machineLoad ? (
             <ThreadDetailsMachineLoad environmentId={props.environmentId} />
           ) : null,

@@ -438,7 +438,6 @@ import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEn
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
-import { ComposerStats } from "./chat/ComposerStats";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
 import {
@@ -4626,17 +4625,6 @@ export default function ChatView(props: ChatViewProps) {
                                     : composerBannerItems
                                 }
                                 resumeCompactionTokens={resumeCompactionTokens}
-                                stats={
-                                  <ComposerStats
-                                    environmentId={environmentId}
-                                    threadId={isServerThread ? threadId : null}
-                                    cwd={gitCwd}
-                                    threadKey={routeThreadKey}
-                                    usage={threadUsage}
-                                    tokenUsage={activeThreadLiveTokenUsage}
-                                    turns={activeProviderTurns}
-                                  />
-                                }
                                 keepFullHistory={keepFullHistory}
                                 onToggleKeepFullHistory={toggleKeepFullHistoryStable}
                                 sideChatAvailable={sideChat.available}
@@ -4920,6 +4908,9 @@ export default function ChatView(props: ChatViewProps) {
                   onUpdateProjectScript={updateProjectScriptStable}
                   onDeleteProjectScript={deleteProjectScriptStable}
                   usage={threadUsage}
+                  threadKey={routeThreadKey}
+                  liveTokenUsage={activeThreadLiveTokenUsage}
+                  providerTurns={activeProviderTurns}
                   taskList={detailsTaskList}
                 />
 

@@ -1,7 +1,7 @@
 import "~/index.css";
 
 import { RegistryContext } from "@effect/atom-react";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { AuthSourceControlWriteScope, type AuthSessionState } from "@t3tools/contracts/auth";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -401,7 +401,10 @@ function Panel({
           onAddProjectScript={scriptResult}
           onUpdateProjectScript={scriptResult}
           onDeleteProjectScript={scriptResult}
-          usage={{} as never}
+          usage={{ providerInstanceId: null, model: null, sources: [], contextWindow: null }}
+          threadKey={draftId ?? scopedThreadKey(threadRef)}
+          liveTokenUsage={null}
+          providerTurns={[]}
           taskList={null}
         />
       </ChatCanvasContext>
@@ -556,9 +559,11 @@ it("lists a linked issue when the project root is not a repository", async () =>
     .toBeInTheDocument();
 });
 
-it("gives screen readers the context row's details in its name, on an element with a role", async () => {
+it("gives screen readers the context row's details in its name, on a button", async () => {
   await using _screen = await render(
     <ThreadDetailsContext
+      environmentId={threadRef.environmentId}
+      threadId={threadRef.threadId}
       usage={{
         usedTokens: 91_325,
         maxTokens: 1_000_000,
@@ -574,8 +579,6 @@ it("gives screen readers the context row's details in its name, on an element wi
     />,
   );
 
-  const row = page.getByLabelText(/^Context: 9% used/);
-  // NVDA browse mode ignores the name of an element without a role.
-  await expect.element(row).toHaveAttribute("role");
+  const row = page.getByRole("button", { name: /^Context: 9% used/ });
   await expect.element(row).toHaveAccessibleName(/cached.*output.*compact/i);
 });

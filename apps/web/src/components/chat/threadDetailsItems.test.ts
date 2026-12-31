@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  isDefaultThreadDetailsVisibility,
   moveThreadDetailsBlock,
   resolveThreadDetailsOrder,
   resolveThreadDetailsVisibility,
@@ -14,23 +15,25 @@ describe("thread details items", () => {
       legacy: true,
       items: { usage: false },
       usage: false,
-      context: true,
+      isDefault: false,
       repositories: true,
     },
+    { legacy: true, items: {}, usage: true, isDefault: true, repositories: true },
+    { legacy: false, items: {}, usage: true, isDefault: true, repositories: true },
     {
       legacy: false,
       items: { usage: true, retired: false, gitActions: false },
       usage: true,
-      context: false,
+      isDefault: false,
       repositories: false,
     },
-  ])("resolves Usage and Context from overrides and the retired Labs flag: %o", (row) => {
-    const visibility = resolveThreadDetailsVisibility({
-      threadDetailsItems: row.items,
-      threadDetailsUsageEnabled: row.legacy,
-    });
+  ])("resolves items from overrides and defaults, ignoring the retired Labs flag: %o", (row) => {
+    const settings = { threadDetailsItems: row.items, threadDetailsUsageEnabled: row.legacy };
+    const visibility = resolveThreadDetailsVisibility(settings);
+    expect(isDefaultThreadDetailsVisibility(visibility)).toBe(row.isDefault);
     expect(visibility.usage).toBe(row.usage);
-    expect(visibility.context).toBe(row.context);
+    expect(visibility.context).toBe(true);
+    expect(visibility.outputSpeed).toBe(true);
     expect(visibility.servers).toBe(true);
     expect(visibility.gitActions).toBe(false);
     expect(visibility.branch).toBe(true);
@@ -41,7 +44,7 @@ describe("thread details items", () => {
   it.each([{}, { gitActions: false }, { gitActions: true, repositories: false }])(
     "keeps Repositories where it was when Git actions changes: %o",
     (items) => {
-      const settings = { threadDetailsItems: items, threadDetailsUsageEnabled: false };
+      const settings = { threadDetailsItems: items };
       const before = resolveThreadDetailsVisibility(settings);
       const gitActions = THREAD_DETAILS_ITEMS.find((item) => item.id === "gitActions")!;
       const after = resolveThreadDetailsVisibility({
@@ -53,6 +56,14 @@ describe("thread details items", () => {
     },
   );
 
+  it("stores a hidden default item as false and drops the override when it shows again", () => {
+    const usage = THREAD_DETAILS_ITEMS.find((item) => item.id === "usage")!;
+    const others = { context: false, retired: true };
+    const hidden = setThreadDetailsItem({ threadDetailsItems: others }, usage, false);
+    expect(hidden).toEqual({ ...others, usage: false });
+    expect(setThreadDetailsItem({ threadDetailsItems: hidden }, usage, true)).toEqual(others);
+  });
+
   it("orders blocks from the saved list, keeping unknown ids out and missing ones near their default neighbor", () => {
     expect(
       resolveThreadDetailsOrder({
@@ -63,6 +74,7 @@ describe("thread details items", () => {
       "tasks",
       "usage",
       "context",
+      "outputSpeed",
       "machineLoad",
       "environment",
       "workspace",
