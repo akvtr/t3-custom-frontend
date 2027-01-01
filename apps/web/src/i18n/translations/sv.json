@@ -13041,8 +13041,6 @@
   "37ec3d96859f16d3": "Senaste modellsvaret, exklusive verktygstid",
   "55f8baa8d21b4a63": "Genomsnitt för den senaste turen, inklusive verktygstid",
   "4e93398187ffe236": [["rate"], " tok/s"],
-  "ed3d33ec5b19a162": ["+", ["percent"], " % om ", ["duration"]],
-  "e5e8ba5c8b18773d": ["Återställs om ", ["duration"]],
   "c7ec0bc1e323257a": "Utkast",
   "c1ad5ebbbc565ead": "Visningsläge för diagram",
   "e760158404c6e961": "Mängd",

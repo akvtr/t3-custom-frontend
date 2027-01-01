@@ -14,7 +14,7 @@ import { Link } from "@tanstack/react-router";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 import { msg, part, plural, useGT, useMessages } from "gt-react";
-import { ChevronDownIcon, TrendingUpIcon } from "lucide-react";
+import { ChevronDownIcon, RotateCcwIcon, TrendingUpIcon } from "lucide-react";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -597,11 +597,6 @@ function LimitRow({
           time: formatUpcomingTimestamp(resetsAt, timestampFormat, now, undefined, m),
         }
       : null;
-  const countdown = reset
-    ? accounts > 1 && next
-      ? gt`+${{ percent: next.restoresPercent }}% in ${{ duration: reset.duration }}`
-      : gt`Resets in ${{ duration: reset.duration }}`
-    : null;
   const timing = [
     pace && timeLeft !== null
       ? `${m(PACE_LABEL[pace])} · ${gt`${{ timeLeft }}% of the window left`}`
@@ -652,21 +647,26 @@ function LimitRow({
               <bdi className="text-muted-foreground">{name}</bdi>
             ) : null}
           </span>
-          <span
-            className={cn(
-              "inline-flex shrink-0 items-center gap-0.5 font-medium tabular-nums",
-              limitValueColor(tone),
-              tone && "light:brightness-85",
-            )}
-          >
-            {ahead ? <TrendingUpIcon className="size-3" aria-hidden /> : null}
-            {displayed}%
+          <span className="inline-flex shrink-0 items-center gap-2 tabular-nums">
+            {reset ? (
+              <span className="inline-flex items-center gap-1 text-muted-foreground">
+                <RotateCcwIcon className="size-3" aria-hidden />
+                {reset.duration}
+              </span>
+            ) : null}
+            <span
+              className={cn(
+                "inline-flex items-center gap-0.5 font-medium",
+                limitValueColor(tone),
+                tone && "light:brightness-85",
+              )}
+            >
+              {ahead ? <TrendingUpIcon className="size-3" aria-hidden /> : null}
+              {displayed}%
+            </span>
           </span>
         </span>
         <UsageTrack fill={displayed} tone={tone} tick={tick} />
-        {countdown ? (
-          <span className="text-muted-foreground tabular-nums wrap-anywhere">{countdown}</span>
-        ) : null}
       </TooltipTrigger>
       <TooltipPopup anchor={anchor} side="left" sideOffset={16} describesTrigger={false}>
         <div className="flex flex-col gap-0.5 text-muted-foreground">

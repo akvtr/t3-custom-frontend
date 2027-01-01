@@ -13301,8 +13301,6 @@
   "37ec3d96859f16d3": "Última respuesta del modelo, sin el tiempo de las herramientas",
   "55f8baa8d21b4a63": "Promedio del último turno, con el tiempo de las herramientas",
   "4e93398187ffe236": [["rate"], " tok/s"],
-  "ed3d33ec5b19a162": ["+", ["percent"], " % en ", ["duration"]],
-  "e5e8ba5c8b18773d": ["Se restablece en ", ["duration"]],
   "c7ec0bc1e323257a": "Borrador",
   "c1ad5ebbbc565ead": "Modo de visualización del gráfico",
   "e760158404c6e961": "Cantidad",

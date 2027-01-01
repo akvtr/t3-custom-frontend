@@ -13354,8 +13354,6 @@
   "37ec3d96859f16d3": "Dernière réponse du modèle, hors temps des outils",
   "55f8baa8d21b4a63": "Moyenne du dernier tour, temps des outils inclus",
   "4e93398187ffe236": [["rate"], " tok/s"],
-  "ed3d33ec5b19a162": ["+", ["percent"], " % dans ", ["duration"]],
-  "e5e8ba5c8b18773d": ["Réinitialisation dans ", ["duration"]],
   "c7ec0bc1e323257a": "Brouillon",
   "c1ad5ebbbc565ead": "Mode d’affichage du graphique",
   "e760158404c6e961": "Volume",
