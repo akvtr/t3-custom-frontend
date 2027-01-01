@@ -1597,11 +1597,9 @@ describe("sidebar thread card layout", () => {
             (line) =>
               line in layout && (layout as Record<string, string[]>)[line]!.includes("time"),
           ) ?? "top";
-        const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
-        let working: Node | null = null;
-        while (working === null && walker.nextNode()) {
-          if (walker.currentNode.textContent === "Working") working = walker.currentNode;
-        }
+        // The status shows as an icon alone.
+        const working = card.querySelector(".lucide-circle-dashed");
+        expect(card.textContent).not.toContain("Working");
         const lines = [...card.children];
         const statusLine = lines.findIndex((line) => line.contains(working));
         expect(statusLine, "working: line holding the status").toBe(

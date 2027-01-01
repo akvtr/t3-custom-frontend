@@ -888,8 +888,16 @@ export function ThreadTopStatusLabel(props: {
   topStatus: NonNullable<ReturnType<typeof resolveSidebarThreadStatus>["topStatus"]>;
   status: ThreadListStatus;
   thread: Pick<SidebarThreadSummary, "environmentId" | "latestRun" | "runtime">;
+  iconOnly?: boolean;
 }) {
   const { topStatus, status, thread } = props;
+  if (props.iconOnly) {
+    return (
+      <span className={cn("inline-flex items-center", topStatus.className)}>
+        <TopStatusIcon icon={topStatus.icon} />
+      </span>
+    );
+  }
   const durationStart =
     status === "preparing" || status === "working"
       ? resolveWorkingStartedAt(thread)
@@ -1170,6 +1178,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     isSelected,
   });
   const isWokeStatus = topStatus?.icon === "woke";
+  // Goal and setup share the working icon, so they keep their labels. The row's name still says Working.
+  const statusIsIconOnly = status === "working" && thread.goal?.status !== "active";
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
     effectiveEnvMode: thread.worktreePath === null ? "local" : "worktree",
@@ -1712,7 +1722,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
   ) : topStatus ? (
-    <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
+    <ThreadTopStatusLabel
+      topStatus={topStatus}
+      status={status}
+      thread={thread}
+      iconOnly={statusIsIconOnly}
+    />
   ) : null;
   const itemNode = (token: SidebarRowToken): ReactNode => {
     switch (token.id) {
@@ -2131,7 +2146,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       )}
                     >
                       <TopStatusIcon icon={topStatus.icon} />
-                      {outlineStatusIsIcon ? null : topStatus.label}
+                      {outlineStatusIsIcon || statusIsIconOnly ? null : topStatus.label}
                     </span>
                   ) : outlineStatusIsIcon ? null : (
                     <span className="text-xs">
