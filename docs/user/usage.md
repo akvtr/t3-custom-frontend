@@ -38,7 +38,7 @@ Dates are inclusive UTC. Check `unpricedRecords` for missing prices and `accessR
 
 On web and desktop, the thread details card shows usage limits, the context window and output speed by default. The time beside each limit's percentage counts down to its reset. When a limit pools several accounts, it counts down to the next account's reset; hover the row to see the share that gives back, such as `+20% in 3h 5m`. Output speed is the latest model response where the agent reports its timing, otherwise the average of the last turn including tool time. Hide items in **Settings → Appearance → Thread details**, or right-click the card.
 
-Use `/usage-limits` for the current model. Pure API keys rarely report quotas. Antigravity can count the same Google account once per environment. **Use reset** spends banked Codex or Claude reset credits where supported.
+Use `/usage-limits` for the current model. Pure API keys rarely report quotas. Antigravity can count the same Google account once per environment. It hides Claude and GPT limits until you use some of them. To always see them, turn on **Other models** in the **…** menu next to Antigravity. **Use reset** spends banked Codex or Claude reset credits where supported.
 
 ## Connect a CLIProxyAPI hub
 
